@@ -75,7 +75,17 @@ def _format_size(size):
     return f"{size}B" if isinstance(size, int) else "-"
 
 
+def print_manifest_coverage(coverage):
+    if coverage["complete"]:
+        suffix = " (manifest absent)" if coverage.get("missing") else ""
+        print(f"Manifest coverage complete{suffix}")
+    else:
+        print(f"Manifest coverage incomplete ({', '.join(coverage['issues'])})", file=sys.stderr)
+
+
 def print_preview(report):
+    if "manifest_coverage" in report:
+        print_manifest_coverage(report["manifest_coverage"])
     if report.get("error"):
         print(f"error: {report['error']}", file=sys.stderr)
         return
@@ -176,32 +186,48 @@ def main() -> int:
     engine = context()
 
     if args.cmd == "list":
-        txs = engine.transactions()
-        usage = engine.usage()
+        txs, coverage = engine.transactions_with_coverage()
+        complete = coverage["complete"]
+        usage = engine.usage(transactions=txs)
+        if not complete:
+            usage.update(dict.fromkeys(("restorable_transactions", "restorable_items", "manual_review_items")))
         listing = [{"txid": t["txid"], "ts": t.get("ts"),
                     "items": len(t["items"]),
-                    "restorable_items": t.get("restorable_items", 0),
-                    "manual_review_items": t["manual_review_items"],
-                    **{field: t[field] for field in recovery.RESTORE_ITEM_COUNTS},
-                    "state": t.get("state", "EMPTY"),
+                    **{field: t[field] if complete else None for field in (
+                        "restorable_items", "manual_review_items", *recovery.RESTORE_ITEM_COUNTS)},
+                    "state": t["state"] if complete else "UNKNOWN",
                     "strategies": sorted({i.get("type") for i in t["items"]})}
                    for t in txs.values()]
         if args.as_json:
-            print(json.dumps({"transactions": listing, "usage": usage},
+            print(json.dumps({"transactions": listing, "usage": usage, "manifest_coverage": coverage},
                              ensure_ascii=False, indent=2))
         else:
             print(f"quarantine: {engine.trash_root}")
+            print_manifest_coverage(coverage)
             print(f"files={usage['files']} bytes={usage['bytes']} "
-                  f"transactions={usage['transactions']}")
+                  f"{'transactions' if complete else 'observed_transactions'}={usage['transactions']}")
             for item in listing[-20:]:
                 review = item["manual_review_items"]
+                restorable = item["restorable_items"] if complete else "?"
                 print(f"  {item['txid']}  {item['state']:<10} "
-                      f"{item['restorable_items']:>3}/{item['items']} items  "
+                      f"{restorable:>3}/{item['items']} items  "
                       f"{','.join(item['strategies'])}"
                       + (f"  {review} item(s) require manual review" if review else ""))
-        return 0
+        return 0 if complete else 1
 
+    selector_cwd = os.getcwd() if paths is not None else None
     is_preview = args.cmd == "preview" or getattr(args, "preview", False)
+    if is_preview:
+        report = engine.preview_restore(args.txid, force=args.force, paths=paths,
+                                        cwd=selector_cwd, allow_prefix=not args.exact_txid)
+        if args.as_json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            print_preview(report)
+        if report.get("error_code") == "AMBIGUOUS_TXID":
+            return 2
+        return 0 if report["ok"] else 1
+
     if getattr(args, "exact_txid", False):
         txid = args.txid
     else:
@@ -209,22 +235,10 @@ def main() -> int:
             txid = resolve_txid(engine, args.txid)
         except ValueError as exc:
             if args.as_json:
-                payload = {"ok": False, "error": str(exc)}
-                if is_preview:
-                    payload["schema"] = "restore_preview/v1"
-                print(json.dumps(payload, ensure_ascii=False, indent=2))
+                print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
             else:
                 print(f"error: {exc}", file=sys.stderr)
             return 2
-
-    selector_cwd = os.getcwd() if paths is not None else None
-    if is_preview:
-        report = engine.preview_restore(txid, force=args.force, paths=paths, cwd=selector_cwd)
-        if args.as_json:
-            print(json.dumps(report, ensure_ascii=False, indent=2))
-        else:
-            print_preview(report)
-        return 0 if report.get("ok") else 1
 
     report = engine.restore(txid, force=args.force, cwd=selector_cwd, paths=paths)
     event = restore_audit_event(txid, args.force, report, selective=paths is not None)

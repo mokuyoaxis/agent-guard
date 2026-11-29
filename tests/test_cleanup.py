@@ -498,6 +498,29 @@ class CleanupTests(RepoFixture):
                 with self.assertRaises(ValueError):
                     self.plan(**options)
 
+    def test_missing_paths_report_their_cleanup_role(self):
+        present = "build/output"
+        missing = "build/缺失 副本"
+        self.write(present, "generated")
+        cases = (
+            (("--target", missing), "cleanup target"),
+            (("--target", present, "--discard", missing), "discard target"),
+            (("--target", present, "--save-plan", "--select", missing), "selected target"),
+        )
+        for args, label in cases:
+            with self.subTest(label=label):
+                proc = subprocess.run(
+                    [sys.executable, "-B", str(SCRIPT), "--root", self.root, "--json", *args],
+                    cwd=self.root, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                result = json.loads(proc.stdout)
+                self.assertEqual((result["outcome"], result["exit"]), ("refused", 2))
+                self.assertEqual(result["error"], f"{label} does not exist: {missing}")
+        self.assertEqual(Path(self.root, present).read_text(encoding="utf-8"), "generated")
+        self.assertFalse(Path(self.root, ".agent-guard").exists())
+        self.assertFalse(Path(self.root, ".agent-trash").exists())
+
     def test_cli_plan_is_read_only_even_without_python_B(self):
         self.write("build/output", "generated")
         before = {str(p.relative_to(self.root)): p.stat().st_mtime_ns

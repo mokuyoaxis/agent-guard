@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import secrets
 import shlex
 import subprocess
 import sys
@@ -136,6 +137,103 @@ class UnicodeCarrierHygieneTests(WorkspaceFixture):
             limited = doctor.diagnose(self.root)["checks"]["carrier_hygiene"]
         self.assertEqual(limited["entries_seen"], 1)
         self.assertFalse(limited["complete"])
+
+
+class ClaudeLocalSettingsTests(WorkspaceFixture):
+    def git(self, *args):
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        subprocess.run(["git", *args], cwd=self.root, env=env, capture_output=True, check=True, timeout=20)
+
+    def init_repository(self):
+        self.git("init", "--quiet", "--template=")
+        excludes = self.directory / "empty-excludes"
+        excludes.touch()
+        self.git("config", "--local", "core.excludesFile", str(excludes))
+        self.git("config", "--local", "core.hooksPath", ".git/hooks")
+
+    def test_git_state_and_worktree_matches_in_cli(self):
+        self.init_repository()
+        relative = doctor.CLAUDE_LOCAL_SETTINGS
+        token = "gh" + "p_" + secrets.token_hex(18)
+        path = self.put(relative, json.dumps({"example": token}))
+
+        untracked = self.invoke()
+        strict = self.invoke("--strict")
+        for completed, exit_code in ((untracked, 0), (strict, 1)):
+            self.assertEqual(completed.returncode, exit_code, completed.stderr)
+            report = json.loads(completed.stdout)
+            check = report["checks"]["claude_local_settings"]
+            self.assertEqual(report["status"], "WARN")
+            self.assertEqual(check, {
+                "path": relative, "status": "WARN", "code": "CLAUDE_LOCAL_SETTINGS_UNTRACKED",
+                "git_state": "UNTRACKED", "worktree_state": "SCANNED",
+                "worktree_rule_counts": {redaction.RULE_GITHUB_TOKEN: 1},
+            })
+            text = doctor.render(report)
+            self.assertIn(f"{relative} Git UNTRACKED worktree SCANNED", text)
+            self.assertIn(redaction.RULE_GITHUB_TOKEN, text)
+            self.assertNotIn(token, completed.stdout + completed.stderr + text)
+
+        self.put(".gitignore", f"/{relative}\n")
+        ignored = doctor.diagnose(self.root, strict=True)
+        check = ignored["checks"]["claude_local_settings"]
+        self.assertEqual((ignored["status"], check["status"], check["git_state"]), ("PASS", "PASS", "IGNORED"))
+        self.assertEqual(check["worktree_rule_counts"], {redaction.RULE_GITHUB_TOKEN: 1})
+
+        self.git("add", "-f", "--", relative)
+        path.write_text('{"example":"plain setting"}', encoding="utf-8")
+        index = self.root / ".git/index"
+        before = index.read_bytes(), path.read_bytes(), list(self.root.iterdir())
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(self.directory / "foreign-index")}):
+            tracked = doctor.diagnose(self.root)["checks"]["claude_local_settings"]
+        self.assertEqual((tracked["git_state"], tracked["status"], tracked["code"]),
+                         ("TRACKED", "WARN", "CLAUDE_LOCAL_SETTINGS_TRACKED"))
+        self.assertEqual(tracked["worktree_rule_counts"], {})
+        self.assertNotIn(token, json.dumps(tracked))
+        self.assertEqual((index.read_bytes(), path.read_bytes(), list(self.root.iterdir())), before)
+
+        path.rename(self.directory / "retained-settings.json")
+        missing = doctor.diagnose(self.root)["checks"]["claude_local_settings"]
+        self.assertEqual((missing["git_state"], missing["worktree_state"], missing["status"]),
+                         ("TRACKED", "MISSING", "WARN"))
+        self.assertIsNone(missing["worktree_rule_counts"])
+
+    def test_absent_and_present_without_a_git_worktree(self):
+        first = doctor.diagnose(self.root)
+        self.assertEqual(first["status"], "PASS")
+        self.assertEqual(first["checks"]["claude_local_settings"]["status"], "NOT_CONFIGURED")
+        self.put(doctor.CLAUDE_LOCAL_SETTINGS, "{}")
+        present = doctor.diagnose(self.root)["checks"]["claude_local_settings"]
+        self.assertEqual((present["status"], present["code"], present["git_state"]),
+                         ("NOT_APPLICABLE", "GIT_NOT_A_REPOSITORY", "UNKNOWN"))
+        self.assertEqual(present["worktree_rule_counts"], {})
+        with mock.patch.object(doctor.shutil, "which", return_value=None):
+            unavailable = doctor.diagnose(self.root)["checks"]["claude_local_settings"]
+        self.assertEqual((unavailable["status"], unavailable["code"], unavailable["git_state"]),
+                         ("NOT_APPLICABLE", "GIT_UNAVAILABLE", "UNKNOWN"))
+
+    def test_unavailable_content_and_index_are_explicit(self):
+        self.init_repository()
+        self.put(".gitignore", f"/{doctor.CLAUDE_LOCAL_SETTINGS}\n")
+        path = self.put(doctor.CLAUDE_LOCAL_SETTINGS, "document larger than the test limit")
+        with mock.patch.object(doctor, "MAX_CARRIER_FILE_BYTES", 16):
+            limited = doctor.diagnose(self.root)["checks"]["claude_local_settings"]
+        self.assertEqual((limited["git_state"], limited["worktree_state"], limited["status"], limited["code"]),
+                         ("IGNORED", "UNAVAILABLE", "WARN", "CLAUDE_LOCAL_SETTINGS_UNREADABLE"))
+        self.assertIsNone(limited["worktree_rule_counts"])
+
+        path.write_bytes(b"\xff")
+        invalid = doctor.diagnose(self.root)["checks"]["claude_local_settings"]
+        self.assertEqual(invalid["worktree_state"], "UNAVAILABLE")
+        self.assertIsNone(invalid["worktree_rule_counts"])
+
+        path.write_bytes(b"{}")
+        self.put(".git/index", "owned incomplete index fixture")
+        corrupt = doctor.diagnose(self.root)["checks"]["claude_local_settings"]
+        self.assertEqual((corrupt["git_state"], corrupt["status"], corrupt["code"]),
+                         ("UNKNOWN", "WARN", "GIT_QUERY_FAILED"))
+        self.assertEqual(corrupt["worktree_rule_counts"], {})
 
 
 class WorkspaceDoctorTests(WorkspaceFixture):

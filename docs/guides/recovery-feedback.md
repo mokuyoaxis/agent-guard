@@ -135,12 +135,38 @@ comparison `basis` (`sha256_regular_file`, `size_diff`, `kind_diff`,
 file contents or hash digests. The local MCP server exposes the same read-only
 preflight as [`restore_preview`](mcp.md#tools-and-limits) without `--force`.
 
+In the development version, `restore list` and preview report
+`manifest_coverage` with completeness, observed line and byte counts, and
+reason codes. An absent journal is marked with `missing: true`. A list with
+incomplete coverage exits 1 and shows observed transactions with state
+`UNKNOWN` and unknown recoverable counts. The MCP `transactions` response
+marks that list `partial: true`. Preview reports `can_restore: false` when
+journal coverage is incomplete. Inspect the journal and quarantine binding
+before resuming a restore.
+
+### Recovery handoff
+
+1. Preview the requested transaction and paths. Use `can_restore` to decide
+   whether the selection is ready. Preview can exit `0` after reporting a
+   conflict with `can_restore: false`. When `manifest_coverage` is present,
+   check `complete`. For incomplete coverage, report `issues` and verify the
+   journal and quarantine binding before proceeding.
+2. If the origin is occupied, report `origin_path` and `trash_path` and keep
+   both versions. The operator can inspect them and decide where or when to
+   recover the older copy. An ordinary CLI restore that reports conflicts
+   without other errors exits `3`. Read its `conflicts` and `restored` fields
+   to establish the outcome for each path.
+3. Restore the authorized selection when the preview is ready. After a
+   successful receipt, query MCP `transactions` or CLI `restore list --json`.
+   Match the same `txid` and use `restorable_items` to report what remains in
+   quarantine alongside the paths confirmed by the `restored` receipt.
+
 ### Selective restore and state reconciliation
 
 In `0.3.3+`, transaction state reconciliation aggregates all confirmed
 historical restore receipts (including `relocate-intent` copies and applied Git
-snapshots), so a partial restore keeps remaining items visible as `PARTIAL`
-with accurate `restorable_items` instead of marking the transaction `RESTORED`.
+snapshots). After a successful selective restore, a transaction with remaining
+recoverable items reports `RESTORABLE` and the remaining `restorable_items` count.
 
 Both CLI and MCP support selective restoration of specific items from a
 multi-item transaction:

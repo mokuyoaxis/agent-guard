@@ -454,6 +454,11 @@ class Operations:
                                      exit_code=child.returncode)
             return {"tool": name, "ok": child.returncode == 0 and result["ok"],
                     "exit_code": child.returncode, "result": result}
+        if name == "transactions" and child.returncode == 1:
+            coverage = result.get("manifest_coverage")
+            if isinstance(coverage, dict) and coverage.get("complete") is False:
+                return {"tool": name, "ok": True, "partial": True,
+                        "exit_code": child.returncode, "result": result}
         if name == "status" and args["view"] == "overview" and child.returncode in (0, 1):
             if (result.get("schema") != "workspace_query/v1" or result.get("workspace") != self.workspace
                     or result.get("trash_root") != self.trash_root or type(result.get("complete")) is not bool):

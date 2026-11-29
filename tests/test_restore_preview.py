@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 
+from adapters.mcp.operations import Operations
 from core import messages, recovery
 from tests.helpers import RepoFixture, git_available
 
@@ -35,6 +36,54 @@ class RestorePreviewTests(RepoFixture):
             if path.is_file()
         }
 
+    def test_first_use_reports_missing_manifest_with_empty_coverage(self):
+        before = self._inventory()
+        listed = _run_script("restore.py", "list", "--json", cwd=self.root)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        report = json.loads(listed.stdout)
+        self.assertEqual(report["transactions"], [])
+        coverage = report["manifest_coverage"]
+        self.assertTrue(coverage["complete"])
+        self.assertTrue(coverage["missing"])
+        self.assertEqual(coverage["lines_read"], 0)
+        preview = _run_script("restore.py", "preview", "new-workspace", "--json", cwd=self.root)
+        self.assertEqual(preview.returncode, 1, preview.stderr)
+        self.assertEqual(json.loads(preview.stdout)["manifest_coverage"], coverage)
+        self.assertEqual(self._inventory(), before)
+        self.assertFalse(Path(self.root, ".agent-trash").exists())
+
+    def test_unreadable_manifest_reports_incomplete_cli_and_mcp_queries(self):
+        # An unavailable journal in an owned fixture, with no payload actions.
+        Path(self.root, ".agent-trash", "manifest.jsonl").mkdir(parents=True)
+        before = self._inventory()
+        listed = _run_script("restore.py", "list", "--json", cwd=self.root)
+        self.assertEqual(listed.returncode, 1, listed.stderr)
+        report = json.loads(listed.stdout)
+        coverage = report["manifest_coverage"]
+        self.assertFalse(coverage["complete"])
+        self.assertEqual(coverage["issues"], ["MANIFEST_UNREADABLE"])
+        self.assertIsNone(report["usage"]["restorable_items"])
+        preview = _run_script("restore.py", "preview", "sample-prefix", "--json", cwd=self.root)
+        self.assertEqual(preview.returncode, 1, preview.stderr)
+        result = json.loads(preview.stdout)
+        self.assertEqual(result["manifest_coverage"], coverage)
+        self.assertEqual(result["state"], "UNKNOWN")
+        self.assertFalse(result["can_restore"])
+        self.assertFalse(result["can_restore_with_force"])
+        self.assertNotIn("next_step", result)
+        text = _run_script("restore.py", "list", cwd=self.root)
+        self.assertIn("Manifest coverage incomplete (MANIFEST_UNREADABLE)", text.stderr)
+
+        operations = Operations(self.root)
+        mcp_list = operations.call("transactions", {})
+        self.assertTrue(mcp_list["ok"])
+        self.assertTrue(mcp_list["partial"])
+        self.assertEqual(mcp_list["result"], report)
+        mcp_preview = operations.call("restore_preview", {"txid": "sample-prefix"})
+        self.assertFalse(mcp_preview["ok"])
+        self.assertEqual(mcp_preview["result"], result)
+        self.assertEqual(self._inventory(), before)
+
     def test_preview_ready_transaction_is_zero_write_and_resolves_short_prefix(self):
         self.write("doc.txt", "synthetic valuable text\n")
         deleted = _run_script("safe_delete.py", "--json", "doc.txt", cwd=self.root)
@@ -55,6 +104,8 @@ class RestorePreviewTests(RepoFixture):
                 self.assertEqual(report["schema"], "restore_preview/v1")
                 self.assertTrue(report["ok"])
                 self.assertEqual(report["txid"], txid)
+                self.assertTrue(report["manifest_coverage"]["complete"])
+                self.assertEqual(report["manifest_coverage"]["issues"], [])
                 self.assertTrue(report["can_restore"])
                 self.assertTrue(report["can_restore_with_force"])
                 self.assertEqual(report["summary"]["ready_count"], 1)

@@ -10,7 +10,7 @@ import re
 import stat
 import time
 
-from . import MANIFEST_NAME, TRASH_DIRNAME, admission, audit, policy, recovery
+from . import MANIFEST_NAME, TRASH_DIRNAME, admission, audit, policy, recovery, recovery_manifest
 from .cleanup_saved import MAX_SAVED_BYTES
 from .cleanup_tasks import _read_task, _store
 from .messages import HOST_STATUS_NOTICE
@@ -30,72 +30,7 @@ MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 MAX_MANIFEST_LINES = 20_000
 MAX_MANIFEST_LINE_BYTES = 64 * 1024
 TASK_FILE = re.compile(r"([0-9a-f]{32})\.json\Z")
-TXID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,254}\Z")
-RECORD_TYPES = {"tx-start", "relocate", "relocate-intent", "relocate-failed", "snapshot", "restore", "purged"}
-
-
-def _valid_record(record):
-    """Validate external fields used by the existing transaction reducer."""
-    if (not isinstance(record, dict) or not isinstance(record.get("txid"), str)
-            or TXID.fullmatch(record["txid"]) is None
-            or not isinstance(record.get("type"), str) or record["type"] not in RECORD_TYPES
-            or (record.get("ts") is not None and not isinstance(record["ts"], str))):
-        return False
-    if record["type"] in ("relocate", "relocate-intent"):
-        return all(isinstance(record.get(key), str) and os.path.isabs(record[key]) and "\0" not in record[key]
-                   for key in ("origin_path", "trash_path"))
-    if record["type"] == "snapshot":
-        return record.get("sha") is None or isinstance(record["sha"], str)
-    if record["type"] == "restore":
-        return all(isinstance(record.get(key, []), list) for key in ("restored", "conflicts", "errors"))
-    return True
-
-
-def _manifest(path):
-    records = []
-    scope = {"complete": True, "lines_read": 0, "bytes_read": 0, "invalid_records": 0,
-             "max_bytes": MAX_MANIFEST_BYTES, "max_lines": MAX_MANIFEST_LINES, "issues": []}
-    try:
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-        with os.fdopen(descriptor, "rb") as source:
-            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                raise ValueError("manifest must be regular")
-            while True:
-                remaining = MAX_MANIFEST_BYTES - scope["bytes_read"]
-                raw = source.readline(min(remaining, MAX_MANIFEST_LINE_BYTES) + 1)
-                if not raw:
-                    break
-                scope["bytes_read"] += len(raw)
-                if (scope["bytes_read"] > MAX_MANIFEST_BYTES or len(raw) > MAX_MANIFEST_LINE_BYTES
-                        or scope["lines_read"] >= MAX_MANIFEST_LINES):
-                    scope["complete"] = False
-                    scope["issues"].append("MANIFEST_READ_LIMIT")
-                    break
-                scope["lines_read"] += 1
-                if not raw.strip():
-                    continue
-                if not raw.endswith(b"\n"):
-                    scope["complete"] = False
-                    scope["issues"].append("MANIFEST_INCOMPLETE_LINE")
-                    break
-                try:
-                    record = json.loads(raw)
-                except (ValueError, RecursionError):
-                    scope["invalid_records"] += 1
-                    continue
-                if _valid_record(record):
-                    records.append(record)
-                else:
-                    scope["invalid_records"] += 1
-    except FileNotFoundError:
-        scope["missing"] = True
-    except (OSError, ValueError):
-        scope["complete"] = False
-        scope["issues"].append("MANIFEST_UNREADABLE")
-    if scope["invalid_records"]:
-        scope["complete"] = False
-        scope["issues"].append("MANIFEST_INVALID_RECORDS")
-    return records, scope
+TXID = recovery_manifest.TXID
 
 
 def _tasks(workspace, trash_root, limit, now):
@@ -553,7 +488,10 @@ def workspace_query(workspace, trash_root=None, *, limit=DEFAULT_LIMIT,
         location = {"complete": False, "entries": [], "status": "UNREADABLE", "errors": [{"code": "QUARANTINE_UNREADABLE"}]}
     else:
         location = list_trash_locations(trash_paths=[trash_root])
-    records, manifest = _manifest(os.path.join(trash_root, MANIFEST_NAME))
+    records, manifest = recovery_manifest.read_records(
+        os.path.join(trash_root, MANIFEST_NAME),
+        limits=(MAX_MANIFEST_BYTES, MAX_MANIFEST_LINES, MAX_MANIFEST_LINE_BYTES),
+    )
     # Shared reconciliation checks only recorded copy paths, never walks a
     # transaction directory. Default legacy callers still read their manifest.
     transactions = recovery.RecoveryEngine(workspace, trash_root).transactions(records=records)

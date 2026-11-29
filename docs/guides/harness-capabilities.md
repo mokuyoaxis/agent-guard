@@ -97,10 +97,12 @@ checkpoint and gateway limits. A separate
 [Codex 0.165.0 acceptance](mcp.md#codex-01650-with-published-027) used published
 0.2.7: three actual-client groups and three real-model tasks, with 16 model MCP
 calls. Its recorded results and incomplete native-client exit metadata retain
-their stated limits. These cooperative MCP observations do not expand the
-native-hook rows above or establish live Claude/Cursor, arbitrary subagent,
-other-version or additional-platform coverage. Untested client setup examples
-remain documentation guidance.
+their stated limits.
+
+Cursor CLI `2026.11.22-e9042b2` exercised published Agent Guard `0.3.3`
+through opt-in project stdio MCP on Linux ARM64. The paired trials verified
+selective restore and preservation of both versions at an occupied origin.
+Cursor's native shell and editor hooks await separate validation. [Cursor trial and setup](mcp.md#cursor)
 
 The [MCP doctor introduced in 0.2.8](mcp.md#diagnose-a-local-service-028)
 checks a selected service through handshake and read-only calls. Its PASS

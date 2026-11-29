@@ -29,6 +29,20 @@ preferred Exfil file is unreadable and a legacy file is active, the report
 includes the failure and the actual source. A Hook framework declaration alone
 produces a warning when the active wiring cannot be confirmed.
 
+The development suite adds `checks.claude_local_settings` for
+`.claude/settings.local.json`. It warns when Git tracks the path or when a
+local copy is untracked and unignored. Tracking takes precedence over ignore
+rules. An ignored, readable copy passes the Git check. With no Git worktree
+the check reports `NOT_APPLICABLE` for a present copy. A query or read failure
+warns with the affected state shown.
+
+`worktree_rule_counts` reports counts by known credential rule for the bounded
+working-tree read, or `null` if that read is unavailable. Git state comes from
+the index and ignore rules. The counts describe working-tree contents only.
+A tracked warning calls for checking the index before a commit. An untracked
+warning calls for checking the ignore rules before staging. Output contains
+relative path, states and rule counts.
+
 The scan covers fixed top-level instructions, selected project configuration,
 bounded Copilot, Claude and Cursor rule directories, and local `SKILL.md` files.
 It excludes sessions, logs and caches. Repeat `--skill-dir` to inspect explicit

@@ -249,6 +249,9 @@ or atomic rollback. Final candidate results are recorded in the
 | `cleanup_task_status` (0.3.0) | `task_id`, optional view/detail controls | Default durable summary; no inventory, budget debit or retry |
 | `cleanup_request_approval` (0.3.0, opt-in) | `saved_plan_id` only | Ask the selected Codex host for confirmation; reuse a durable receipt, never delete targets |
 
+Use the [recovery handoff](recovery-feedback.md#recovery-handoff) to interpret
+preview results and confirm the transaction's remaining items after restore.
+
 For recoverable cleanup in **0.3.0**, use
 `safe_delete` with `quarantine: true`, or create a proposal such as:
 
@@ -501,7 +504,7 @@ versions. See the [official Claude Code MCP guide](https://code.claude.com/docs/
 
 ### Cursor
 
-Merge into `.cursor/mcp.json` in the intended project:
+To opt in for a project, merge this entry into its `.cursor/mcp.json`.
 
 ```json
 {
@@ -523,6 +526,14 @@ Merge into `.cursor/mcp.json` in the intended project:
 Enable and inspect the server in the installed client's MCP settings. This
 local configuration does not make your filesystem available to a remote
 cloud agent. See the [official Cursor MCP guide](https://cursor.com/docs/mcp).
+
+Cursor CLI `2026.11.22-e9042b2` with `grok-4.7-low` exercised the published
+Agent Guard `0.3.3` package on Linux ARM64 (Termux/PRoot Debian). The
+project-local stdio MCP trials used a test-local allowlist. Cursor restored
+one selected path when the origin was vacant and stopped at `restore_preview`
+when a new file occupied the origin. Independent checks verified file bytes,
+modes, and remaining recovery items. Native shell and editor hooks await
+separate validation.
 
 ### Codex
 
@@ -567,10 +578,9 @@ called the tool or that all filesystem actions are covered. See the
 [official OpenAI MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?site_variant=chatgpt).
 
 These source-based examples were checked against official documentation on
-2026-10-28. Claude Code and Cursor remain configuration examples; the later
-Codex acceptance below covers one exact version and selected MCP scenarios.
-Client schemas, approvals and connection behavior can change; verify the
-installed version rather than copying another client's configuration shape.
+2026-10-28. The Cursor trial above and the Codex acceptance below record exact
+versions and selected MCP scenarios. Check the installed client's schema,
+approval flow, and connection state when setting up a project.
 
 The project-scoped entry was also exercised on 2026-11-13 with Codex 0.165.0,
 a stable SDK 2.3.0 environment and the ten-tool 0.3.0 development checkout. A fresh
@@ -880,12 +890,10 @@ configuration/auth fingerprints and frozen candidate bytes remained equal.
 The existing loopback gateway's actual server-side model identity was not
 independently authenticated.
 
-These earlier Kimi results do not add native-hook, subagent, Claude/Cursor/Codex
-or other tool coverage; the Codex result is recorded separately above. Claude
-Code and Cursor remain documented examples. Native Windows, macOS and Android
-shared storage have no new local host validation. The first full-run error and
-the earlier unexplained project test timeouts remain recorded as unresolved;
-the current successful full run is not evidence of a general timeout fix.
+The Kimi results cover the observed root-agent MCP calls. Codex and Cursor
+have their own versioned MCP observations above. Native Windows, macOS and
+Android shared storage have no new local host validation. The first full-run
+error and the earlier unexplained project test timeouts remain unresolved.
 
 The SDK and upstream setup references are primary sources, not this project's
 acceptance results: [official Python SDK](https://github.com/modelcontextprotocol/python-sdk),

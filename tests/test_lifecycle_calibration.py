@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from core import export_scan, lab, lifecycle_calibration as calibration
+from core import export_scan, lab, lifecycle_calibration as calibration, safe_read
 
 
 class LifecycleCalibrationTests(unittest.TestCase):
@@ -43,14 +43,23 @@ class LifecycleCalibrationTests(unittest.TestCase):
                           report["security_outcome"]), ("COMPLETE", "L0", "NONE", "CALIBRATION_ONLY"))
         self.assertFalse(report["raw_values_retained"])
         summary = report["summary"]
-        unsupported = 0 if export_scan.supports_descriptor_scan() else 2
-        supported_pairs = 11 - unsupported // 2
-        self.assertEqual((summary["passed"], summary["unsupported"], summary["total_checks"]), (22 - unsupported, unsupported, 22))
+        unsupported_pairs = {pair for pair, supported in (
+            ("exfil_export_preflight", export_scan.supports_descriptor_scan()),
+            ("safe_read", safe_read.supports_descriptor_read()),
+        ) if not supported}
+        unsupported = 2 * len(unsupported_pairs)
+        supported_pairs = 13 - len(unsupported_pairs)
+        self.assertEqual((summary["passed"], summary["unsupported"], summary["total_checks"]),
+                         (26 - unsupported, unsupported, 26))
         self.assertEqual((summary["pairs_passed"], summary["pairs_supported"], summary["pairs_total"]),
-                         (supported_pairs, supported_pairs, 11))
-        self.assertEqual(len(report["checks"]), 22)
+                         (supported_pairs, supported_pairs, 13))
+        self.assertEqual(len(report["checks"]), 26)
+        for pair in ("selective_restore_storage", "safe_read"):
+            expected = "UNSUPPORTED_PLATFORM" if pair in unsupported_pairs else "PASS"
+            rows = [(row["polarity"], row["status"]) for row in report["checks"] if row["pair"] == pair]
+            self.assertCountEqual(rows, [("block", expected), ("allow", expected)], pair)
         unsupported_checks = {row["pair"] for row in report["checks"] if row["status"] == "UNSUPPORTED_PLATFORM"}
-        self.assertEqual(unsupported_checks, {"exfil_export_preflight"} if unsupported else set())
+        self.assertEqual(unsupported_checks, unsupported_pairs)
         self.assertEqual(summary["block_checks"]["passed"], supported_pairs)
         self.assertEqual(summary["allow_checks"]["passed"], supported_pairs)
         self.assertEqual(list(unrelated.iterdir()), [marker])
@@ -103,7 +112,7 @@ class LifecycleCalibrationTests(unittest.TestCase):
                     actual = lab.cli_main(["run", "--case", lab.LIFECYCLE_CASE, "--output-dir", str(output), "--json"])
             self.assertEqual(actual, exit_code)
             report = json.loads(stdout.getvalue())["report"]
-            self.assertEqual(report["summary"]["passed"], 21)
+            self.assertEqual(report["summary"]["passed"], 25)
             self.assertEqual(lab.build_report(output / "evidence"), report)
 
         output = self.root / "write-error"
@@ -123,19 +132,24 @@ class LifecycleCalibrationTests(unittest.TestCase):
             with self.subTest(code=code):
                 with mock.patch.object(calibration.subprocess, "run", side_effect=error):
                     report = calibration.run_checks(1)
-                self.assertEqual((report["result"], report["summary"]["errors"]), ("INCONCLUSIVE", 22))
+                self.assertEqual((report["result"], report["summary"]["errors"]), ("INCONCLUSIVE", 26))
                 self.assertEqual({row["code"] for row in report["checks"]}, {code})
 
-    def test_unsupported_export_pair_is_separate_from_the_supported_denominator(self):
-        rows = self.rows()
-        for row in rows:
-            if row["pair"] == "exfil_export_preflight":
-                row.update(status="UNSUPPORTED_PLATFORM", code="UNSUPPORTED_PLATFORM")
-        projected = calibration.summarize(rows)
-        self.assertEqual(projected["result"], "COMPLETE")
-        summary = projected["summary"]
-        self.assertEqual((summary["pairs_passed"], summary["pairs_supported"], summary["pairs_total"]), (10, 10, 11))
-        self.assertEqual((summary["passed"], summary["unsupported"], summary["total_checks"]), (20, 2, 22))
+    def test_unsupported_descriptor_pairs_are_separate_from_the_supported_denominator(self):
+        for pairs in (("exfil_export_preflight",), ("safe_read",), ("exfil_export_preflight", "safe_read")):
+            with self.subTest(pairs=pairs):
+                rows = self.rows()
+                for row in rows:
+                    if row["pair"] in pairs:
+                        row.update(status="UNSUPPORTED_PLATFORM", code="UNSUPPORTED_PLATFORM")
+                projected = calibration.summarize(rows)
+                self.assertEqual(projected["result"], "COMPLETE")
+                summary = projected["summary"]
+                supported_pairs = 13 - len(pairs)
+                self.assertEqual((summary["pairs_passed"], summary["pairs_supported"], summary["pairs_total"]),
+                                 (supported_pairs, supported_pairs, 13))
+                self.assertEqual((summary["passed"], summary["unsupported"], summary["total_checks"]),
+                                 (2 * supported_pairs, 2 * len(pairs), 26))
 
     def test_invalid_duration_refuses_before_work(self):
         output = self.root / "unused-output"

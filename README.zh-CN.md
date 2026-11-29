@@ -171,14 +171,15 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 
 让编码 Agent 结合[通用提示词](docs/guides/agent-setup-prompt.md)与[适配指南](adapters/INTEGRATION.md)，依据实际安装的包根目录和工作区完成配置。建议将 MCP 显式维护工具与经验证的阻塞 hook／插件配合使用；可使用 `install_skill.py` 将 `skills/delete-guard` 链接到兼容的 Skill 目录（详见[Skill 安装指南](docs/guides/skill-installation.md)）。
 
-下表中，**MCP 与维护闭环（`0.3.0`）**一列的结果均来自各自记录的 `0.3.0` 发布前检查点（并非对最终已发布包逐项复跑），而**原生拦截证据与已知缺口**则沿用各适配器各自对应的实测记录（例如 DSH `0.2.1-alpha.4` 默认删除适配是在 `0.2.6` 检查点完成验证，Claude 原生 `Bash` hook 证据对应 `2.1.270`／`2.1.273`）。所有结论均仅适用各自实测宿主版本与工具路径，其他版本或组合仍需单独验证（完整记录见[能力矩阵](docs/guides/harness-capabilities.md)与 [0.3.0 验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance)）：
+**MCP 与维护闭环**一列默认引用各宿主的 `0.3.0` 发布前检查点，使用其他 Agent Guard 版本时在对应行注明。**原生拦截证据与已知缺口**沿用各适配器的实测记录。DSH `0.2.1-alpha.4` 默认删除适配在 `0.2.6` 检查点完成验证，Claude 原生 `Bash` hook 证据对应 `2.1.270`／`2.1.273`。每行结论适用于对应实测版本和工具路径。 [能力矩阵](docs/guides/harness-capabilities.md) · [0.3.0 验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance)
 
-| 宿主 | 实测版本 | MCP 与维护闭环（`0.3.0`） | 原生拦截证据与已知缺口 | 相关文档 |
+| 宿主 | 实测版本 | MCP 与维护闭环 | 原生拦截证据与已知缺口 | 相关文档 |
 |---|---|---|---|---|
 | **Codex** | `0.165.0` | 已通过新批准 71 根批量、真实缓存任务及可选原生表单模型试次，隔离与恢复均由控制器独立核验 | 原生 Shell／编辑器拦截需另行建立证据；默认保持终端批准 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [早期试次](docs/guides/mcp.md#codex-01650-with-published-027) |
 | **Kimi Code** | `2.3.0` | 已完成普通及新批准 MCP 维护闭环 | 已实测当前源码下的根代理 Bash 原生拦截 → 计划保存 → 终端批准 → 原会话执行与独立恢复；Stop 与超时边界另记 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [接入指南](adapters/kimi-code/README.md) |
 | **DSH** | `0.2.0-rc.2` | 已通过修复原会话根后的启动及新批准 MCP 执行 | 保留 `0.2.0-rc.2`／`0.2.1-alpha.4` 原生插件证据；后续原生试次在 PRoot 环境受制于缺失 OS 沙箱（独立零模型本地对照通过） | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [兼容契约](docs/design/dsh-compatibility.md) · [接入指南](adapters/dsh/README.md) |
 | **Claude Code** | `2.1.311` / `2.1.270–273` | `2.1.311` 已连通并发现 10 个 MCP 工具；真实模型维护试次延期 | 原生 Bash hook 证据保留在 `2.1.270`／`2.1.273` 的脚本宿主运行中；`2.1.311` 新版 hook 尚未验证 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [接入指南](adapters/claude/README.md) |
+| **Cursor CLI** | `2026.11.22-e9042b2` | 正式 Agent Guard `0.3.3` 通过项目按需接入的本地 stdio MCP，实测指定项恢复及原位占用时的冲突处理 | 原生 Shell 和编辑器 Hook 待单独验证 | [项目 MCP 配置](docs/guides/mcp.md#cursor) |
 | **其他宿主** | — | 支持 Skill / CLI / MCP 协作式运行 | 参照[适配指南](adapters/INTEGRATION.md)完成本地接入，并实测确实阻塞危险调用后再声明原生拦截能力 | [适配指南](adapters/INTEGRATION.md) |
 
 日常巡检可使用 `doctor.py workspace` 只读核查工作区删除与配置编辑策略、Skill 链接、Git Hook 与白名单持久载体中的隐形 Unicode 走私，并使用 `doctor.py kimi|claude --probe` 与 `--check-drift` 对照兼容性档案检查本地宿主配置（`PASS` 仅代表本地接线完整，不证明实时宿主已加载 hook）。显式 `live sentinel` 会发起单次根代理 Bash 采样并可能消耗模型额度，详见[宿主漂移与工作区体检指南](docs/guides/host-drift.md)。

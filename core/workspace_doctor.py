@@ -1,6 +1,7 @@
 """Read-only workspace diagnostics with bounded, value-free output."""
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import ExitStack, contextmanager
 import json
 import os
@@ -30,11 +31,12 @@ CONFIG_EDIT_POLICY = config_edit.POLICY_RELPATH
 EXFIL_ALLOW_FILES = (redaction.DEFAULT_ALLOWFILE, redaction.DEFAULT_IGNOREFILE)
 CONFIG_FILES = (DELETE_POLICY, CONFIG_EDIT_POLICY, *EXFIL_ALLOW_FILES)
 PRE_COMMIT_CONFIG = ".pre-commit-config.yaml"
+CLAUDE_LOCAL_SETTINGS = ".claude/settings.local.json"
 CARRIER_FILES = (
     "AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md",
     ".cursorrules", ".windsurfrules", ".clinerules", ".mcp.json",
     ".github/copilot-instructions.md", ".claude/CLAUDE.md",
-    ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml",
+    ".claude/settings.json", CLAUDE_LOCAL_SETTINGS, ".codex/config.toml",
     ".kimi/config.toml", ".kimi-code/config.toml", PRE_COMMIT_CONFIG, *CONFIG_FILES,
 )
 CONFIG_LIMIT = delete_config.MAX_CONFIG_BYTES
@@ -306,29 +308,38 @@ def _git_wrapper(data, hook, info):
     return "PASS", None
 
 
-def _git_hooks(workspace, pre_commit):
+def _git_worktree(workspace):
     git = shutil.which("git")
     if git is None:
-        return {"status": "NOT_APPLICABLE", "code": "GIT_UNAVAILABLE"}
+        return None, {"status": "NOT_APPLICABLE", "code": "GIT_UNAVAILABLE"}
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0")
 
     def query(*args):
+        # An empty value also disables pathname-based fsmonitor in older Git.
         return subprocess.run(
-            [os.path.abspath(git), *args], cwd=workspace, env=env, timeout=GIT_TIMEOUT,
+            [os.path.abspath(git), "-c", "core.fsmonitor=", *args],
+            cwd=workspace, env=env, timeout=GIT_TIMEOUT,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
 
     try:
         if Path(git).resolve().is_relative_to(workspace):
-            return {"status": "WARN", "code": "GIT_EXECUTABLE_UNVERIFIED"}
+            return None, {"status": "WARN", "code": "GIT_EXECUTABLE_UNVERIFIED"}
         top = query("rev-parse", "--show-toplevel")
         if top.returncode:
             if top.stderr.startswith(b"fatal: not a git repository"):
-                return {"status": "NOT_APPLICABLE", "code": "GIT_NOT_A_REPOSITORY"}
-            return {"status": "WARN", "code": "GIT_QUERY_FAILED"}
+                return None, {"status": "NOT_APPLICABLE", "code": "GIT_NOT_A_REPOSITORY"}
+            return None, {"status": "WARN", "code": "GIT_QUERY_FAILED"}
         if Path(os.fsdecode(top.stdout.rstrip(b"\r\n"))).resolve() != workspace:
-            return {"status": "WARN", "code": "GIT_WORKSPACE_MISMATCH"}
+            return None, {"status": "WARN", "code": "GIT_WORKSPACE_MISMATCH"}
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return None, {"status": "WARN", "code": "GIT_HOOK_DIRECTORY_UNVERIFIED"}
+    return query, None
+
+
+def _git_hooks(workspace, pre_commit, query):
+    try:
         hooks = query("rev-parse", "--path-format=absolute", "--git-path", "hooks")
         named = query("config", "--name-only", "--get-regexp", r"^hook\.")
         if hooks.returncode or named.returncode not in {0, 1}:
@@ -367,6 +378,41 @@ def _git_hooks(workspace, pre_commit):
         elif isinstance(pre_commit, OSError) or (
                 pre_commit and b"adapters/git/hook.py" in pre_commit.replace(b"\\", b"/")):
             report.update(status="WARN", code="GIT_HOOK_DECLARATION_UNVERIFIED")
+    return report
+
+
+def _local_settings_git(query, has_worktree_file):
+    try:
+        entries = query("ls-files", "--cached", "-z", "--", CLAUDE_LOCAL_SETTINGS)
+        if entries.returncode == 0:
+            if CLAUDE_LOCAL_SETTINGS.encode("ascii") in entries.stdout.split(b"\0"):
+                return {"git_state": "TRACKED", "status": "WARN", "code": "CLAUDE_LOCAL_SETTINGS_TRACKED"}
+            if not has_worktree_file:
+                return {"git_state": "UNTRACKED", "status": "NOT_CONFIGURED"}
+            ignored = query("check-ignore", "-q", "--", CLAUDE_LOCAL_SETTINGS)
+            if ignored.returncode == 0:
+                return {"git_state": "IGNORED", "status": "PASS"}
+            if ignored.returncode == 1:
+                return {"git_state": "UNTRACKED", "status": "WARN", "code": "CLAUDE_LOCAL_SETTINGS_UNTRACKED"}
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {"git_state": "UNKNOWN", "status": "WARN", "code": "GIT_QUERY_FAILED"}
+
+
+def _claude_local_settings(contents, query, git_diagnostic):
+    if query is not None:
+        report = _local_settings_git(query, contents is not None)
+    elif contents is None:
+        report = {"git_state": "UNKNOWN", "status": "NOT_CONFIGURED"}
+    else:
+        report = {"git_state": "UNKNOWN", **git_diagnostic}
+    report.update(path=CLAUDE_LOCAL_SETTINGS, worktree_state="MISSING", worktree_rule_counts=None)
+    if isinstance(contents, str):
+        counts = Counter(span.rule_id for span in redaction.detect_secrets(contents))
+        report.update(worktree_state="SCANNED", worktree_rule_counts=dict(sorted(counts.items())))
+    elif contents is not None:
+        report.update(status="WARN", worktree_state="UNAVAILABLE")
+        report.setdefault("code", "CLAUDE_LOCAL_SETTINGS_UNREADABLE")
     return report
 
 
@@ -423,7 +469,7 @@ class _CarrierScan:
         remaining = MAX_CARRIER_TOTAL_BYTES - self.bytes_read
         if self.files_seen >= MAX_CARRIER_FILES or remaining <= 0:
             self.errors.add("CARRIER_SCAN_TRUNCATED")
-            return
+            return ReadLimit("carrier scan budget")
         limit = min(remaining, MAX_CARRIER_FILE_BYTES)
         identity = None
         try:
@@ -441,26 +487,27 @@ class _CarrierScan:
                     identity = (info.st_dev, info.st_ino)
         except FileNotFoundError:
             return
-        except ReadLimit:
+        except ReadLimit as error:
             self.errors.add("CARRIER_SCAN_TRUNCATED")
-            return
-        except UnsafeFile:
+            return error
+        except UnsafeFile as error:
             self.errors.add("CARRIER_UNSAFE_FILE")
-            return
-        except OSError:
+            return error
+        except OSError as error:
             self.errors.add("CARRIER_READ_FAILED")
-            return
+            return error
         self.files_seen += 1
         self.bytes_read += len(data)
-        if identity in self.seen:
-            return
+        seen = identity in self.seen
         if identity is not None:
             self.seen.add(identity)
         try:
             value = data.decode("utf-8")
-        except UnicodeDecodeError:
+        except UnicodeDecodeError as error:
             self.errors.add("CARRIER_ENCODING_INVALID")
-            return
+            return error
+        if seen:
+            return value
         self.files_scanned += 1
         public = _public_relative(label)
         for i, finding in enumerate(carrier_unicode.findings(value)):
@@ -471,6 +518,7 @@ class _CarrierScan:
                 self.findings.append({"path": public, **finding})
             else:
                 self.findings_omitted += 1
+        return value
 
     def report(self):
         status = "WARN" if self.errors and self.status == "PASS" else self.status
@@ -482,8 +530,11 @@ class _CarrierScan:
 
 def _carrier_hygiene(workspace, captured, approved, known_links):
     scan = _CarrierScan()
+    local_settings = None
     for name in CARRIER_FILES:
-        scan.add(workspace, name, name, captured)
+        contents = scan.add(workspace, name, name, captured)
+        if name == CLAUDE_LOCAL_SETTINGS:
+            local_settings = contents
     for directory, (depth, suffixes) in RULE_DIRS.items():
         for name in scan.visit(workspace, directory, depth, suffixes):
             scan.add(workspace, name, name, captured)
@@ -492,7 +543,7 @@ def _carrier_hygiene(workspace, captured, approved, known_links):
             scan.add(workspace, name, name, captured)
     for root, name, label in approved:
         scan.add(root, name, label, {})
-    return scan.report()
+    return scan.report(), local_settings
 
 
 def diagnose(workspace, *, skill_dirs=(), trash_root=None, strict=False):
@@ -512,13 +563,16 @@ def diagnose(workspace, *, skill_dirs=(), trash_root=None, strict=False):
     }
     captured[PRE_COMMIT_CONFIG] = _capture(root, PRE_COMMIT_CONFIG, PRE_COMMIT_LIMIT)
     skills, approved, known_links = _skills(root, skill_dirs)
+    query, git_diagnostic = _git_worktree(root)
+    carrier_hygiene, local_settings = _carrier_hygiene(root, captured, approved, known_links)
     checks = {
         "delete_policy": _delete_policy(root, captured[DELETE_POLICY]),
         "config_edit_policy": _config_edit_policy(root, captured[CONFIG_EDIT_POLICY], trash),
         "exfil_allow": _exfil_allow(root, captured),
         "skills": skills,
-        "git_hooks": _git_hooks(root, captured[PRE_COMMIT_CONFIG]),
-        "carrier_hygiene": _carrier_hygiene(root, captured, approved, known_links),
+        "git_hooks": git_diagnostic or _git_hooks(root, captured[PRE_COMMIT_CONFIG], query),
+        "carrier_hygiene": carrier_hygiene,
+        "claude_local_settings": _claude_local_settings(local_settings, query, git_diagnostic),
     }
     report = {
         "schema": "workspace_doctor/v1", "schema_version": 1, "harness": "workspace",
@@ -539,6 +593,10 @@ def render(report):
     for name, check in report["checks"].items():
         code = check.get("code", "")
         lines.append(f"- {name} {check['status']}" + (f" ({code})" if code else ""))
+        if name == "claude_local_settings" and check["status"] != "NOT_CONFIGURED":
+            lines.append(f"  {check['path']} Git {check['git_state']} worktree {check['worktree_state']}")
+            for rule, count in (check["worktree_rule_counts"] or {}).items():
+                lines.append(f"  {rule} {count}")
         for item in (*check.get("diagnostics", ()), *check.get("entries", ()), *check.get("hooks", ())):
             code = item if isinstance(item, str) else item.get("code")
             if code:

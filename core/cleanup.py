@@ -33,16 +33,18 @@ def _under(path: str, parent: str) -> bool:
     return parent == "." or path == parent or path.startswith(parent + "/")
 
 
-def _declared_paths(values: Iterable[str], root: str, *, must_exist: bool) -> List[str]:
+def _declared_paths(values: Iterable[str], root: str, *,
+                    required_path_label: Optional[str] = None) -> List[str]:
     result = set()
     for value in values:
         absolute = os.path.normpath(os.path.join(root, os.fspath(value)))
         if not classifier.inside_path(absolute, root):
             raise ValueError("declared cleanup paths must be inside the workspace")
-        if must_exist and absolute == root:
-            raise ValueError("the workspace root cannot be declared discarded")
-        if must_exist and not os.path.lexists(absolute):
-            raise ValueError("discard target does not exist: " + os.fspath(value))
+        if required_path_label is not None:
+            if absolute == root:
+                raise ValueError("the workspace root cannot be declared discarded")
+            if not os.path.lexists(absolute):
+                raise ValueError(f"{required_path_label} does not exist: {os.fspath(value)}")
         result.add(os.path.relpath(absolute, root).replace(os.sep, "/"))
     return sorted(result)
 
@@ -115,7 +117,7 @@ def plan_cleanup(
     delete_config = load_config(root)
     target_roots = None
     if targets is not None:
-        target_roots = _declared_paths(targets, root, must_exist=True)
+        target_roots = _declared_paths(targets, root, required_path_label="cleanup target")
         if not target_roots:
             raise ValueError("provide at least one literal cleanup target")
         seen_targets = set()
@@ -129,9 +131,9 @@ def plan_cleanup(
                 parent = os.path.join(parent, part)
                 if os.path.islink(parent):
                     raise ValueError("target parents must not be directory links; select the link itself")
-    discard = _declared_paths(discard, root, must_exist=True)
+    discard = _declared_paths(discard, root, required_path_label="discard target")
     protect = list(protect) + delete_config.protected_paths
-    protect = sorted(set(_declared_paths(protect, root, must_exist=False)) | PROTECTED_NAMES)
+    protect = sorted(set(_declared_paths(protect, root)) | PROTECTED_NAMES)
     # A declared path may cross a directory alias. Protect both spellings:
     # deleting a physical ancestor must not cover the declared evidence.
     physical_protection = []
@@ -369,7 +371,7 @@ def select_entries(plan: Dict[str, Any], paths: Iterable[str], plan_id: str) -> 
         raise ValueError("plan changed; review a fresh plan before executing")
     if not plan["complete"]:
         raise ValueError("incomplete scan; resolve scan limits/errors before executing")
-    selected = _declared_paths(paths, plan["workspace"], must_exist=True)
+    selected = _declared_paths(paths, plan["workspace"], required_path_label="selected target")
     if not selected:
         raise ValueError("--execute requires at least one explicit --select path")
     rows = {entry["path"]: entry for entry in plan["entries"]}

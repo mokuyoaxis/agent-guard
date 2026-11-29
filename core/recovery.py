@@ -35,7 +35,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import MANIFEST_NAME, TRASH_DIRNAME
 from .audit import new_txid, utc_now_iso
 from .classifier import PathSpec, _physical, _physical_keep_final, inside_path
-from . import admission
+from .identifiers import unique_prefix
+from . import admission, recovery_manifest
 
 # Soft retention policy (docs/references: GC). Thresholds only MARK entries
 # GC_ELIGIBLE; actual purging is an explicit maintenance action - a system
@@ -580,10 +581,14 @@ class RecoveryEngine:
 
     # ------------------------------------------------------------- restore
 
+    def transactions_with_coverage(self):
+        records, coverage = recovery_manifest.read_records(self.manifest_path)
+        return self.transactions(records=records), coverage
+
     def transactions(self, records: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Dict[str, Any]]:
         """Group records and reconcile recorded copy paths (insertion order).
 
-        Bounded query readers may supply validated records. Restore/GC and
+        Query readers may supply validated records. Restore/GC and
         existing callers omit them and retain the full-manifest behavior.
         """
         out: Dict[str, Dict[str, Any]] = {}
@@ -1050,7 +1055,7 @@ class RecoveryEngine:
 
     def preview_restore(self, txid: str, *, force: bool = False,
                         hash_max_bytes: int = 4 * 1024 * 1024, paths=None,
-                        cwd: Optional[str] = None) -> Dict[str, Any]:
+                        cwd: Optional[str] = None, allow_prefix: bool = False) -> Dict[str, Any]:
         """Read-only restore preflight and conflict comparison; writes nothing."""
         from .messages import restore_guidance
 
@@ -1060,7 +1065,17 @@ class RecoveryEngine:
             refused.update(selected_paths=[], can_restore=False, can_restore_with_force=False)
         if not isinstance(txid, str) or not _GC_TXID_RE.fullmatch(txid):
             return {**refused, "error": "invalid quarantine transaction id"}
-        tx = self.transactions().get(txid)
+        transactions, coverage = self.transactions_with_coverage()
+        refused["manifest_coverage"] = coverage
+        if not coverage["complete"]:
+            return {**refused, "state": "UNKNOWN", "can_restore": False, "can_restore_with_force": False,
+                    "error": "Quarantine manifest coverage is incomplete. Inspect the journal before restoring."}
+        if allow_prefix and txid not in transactions:
+            try:
+                txid = unique_prefix(txid, transactions, "transaction") or txid
+            except ValueError as exc:
+                return {**refused, "error": str(exc), "error_code": "AMBIGUOUS_TXID"}
+        tx = transactions.get(txid)
         if not tx:
             return {**refused, "error": f"unknown transaction: {txid}"}
         if tx.get("purged"):
@@ -1121,6 +1136,7 @@ class RecoveryEngine:
         return {
             "schema": schema,
             "ok": tx_dir_ok and not relocations["boundary_error"],
+            "manifest_coverage": coverage,
             "txid": txid,
             "ts": tx.get("ts"),
             "state": tx["state"],
@@ -1381,7 +1397,7 @@ class RecoveryEngine:
 
     # ------------------------------------------------------------- status
 
-    def usage(self) -> Dict[str, Any]:
+    def usage(self, *, transactions=None) -> Dict[str, Any]:
         """Size/count summary of the quarantine tree."""
         files = 0
         total = 0
@@ -1396,7 +1412,8 @@ class RecoveryEngine:
                     files += 1
                 except OSError:
                     pass
-        transactions = self.transactions()
+        if transactions is None:
+            transactions = self.transactions()
         return {
             "files": files,
             "bytes": total,
