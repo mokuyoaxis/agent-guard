@@ -42,7 +42,7 @@ def _declared_paths(values: Iterable[str], root: str, *,
             raise ValueError("declared cleanup paths must be inside the workspace")
         if required_path_label is not None:
             if absolute == root:
-                raise ValueError("the workspace root cannot be declared discarded")
+                raise ValueError(f"the workspace root cannot be a {required_path_label}")
             if not os.path.lexists(absolute):
                 raise ValueError(f"{required_path_label} does not exist: {os.fspath(value)}")
         result.add(os.path.relpath(absolute, root).replace(os.sep, "/"))

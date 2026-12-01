@@ -147,7 +147,7 @@ class RestoreSourceTests(unittest.TestCase):
         manifest = Path(self.engine.manifest_path)
         original_records = manifest.read_bytes()
         invalid = [str(external), str(other_file), self.engine.manifest_path,
-                   str(Path(moved["trash"]).parent), relative,
+                   str(Path(moved["trash"]).parent),
                    str(Path(moved["trash"]).parent / "sub" / ".." / "file.txt")]
         for source in invalid:
             with self.subTest(source=source):
@@ -160,6 +160,29 @@ class RestoreSourceTests(unittest.TestCase):
                 self.assertEqual(current.read_text(), "synthetic current")
                 self.assertEqual(external.read_text(), "synthetic external")
                 self.assertEqual(other_file.read_text(), "synthetic other")
+
+        # Relative source paths are rejected both by manifest coverage validation
+        # and by the restore-source boundary check.
+        manifest.write_bytes(original_records)
+        self.rewrite_source(moved["trash"], relative)
+        rejected = self.engine.restore(relocated["txid"], force=True)
+        self.assertFalse(rejected["ok"], rejected)
+        self.assertEqual(rejected["state"], "UNKNOWN")
+        self.assertFalse(rejected["manifest_coverage"]["complete"])
+        self.assertEqual(rejected["manifest_coverage"]["issues"], ["MANIFEST_INVALID_RECORDS"])
+        self.assertEqual(Path(moved["trash"]).read_text(), "synthetic original")
+        self.assertEqual(current.read_text(), "synthetic current")
+
+        manifest.write_bytes(original_records)
+        transaction = self.engine.transactions()[relocated["txid"]]
+        tampered = {**transaction, "items": [
+            {**transaction["items"][0], "trash_path": relative}]}
+        with mock.patch.object(self.engine, "transactions",
+                               return_value={relocated["txid"]: tampered}):
+            boundary = self.engine.restore(relocated["txid"], force=True)
+        self.assert_blocked(boundary)
+        self.assertEqual(Path(moved["trash"]).read_text(), "synthetic original")
+        self.assertEqual(current.read_text(), "synthetic current")
 
     def test_force_source_refusal_preserves_the_current_version(self):
         current = self.write("sub/file.txt")

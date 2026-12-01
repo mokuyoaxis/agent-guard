@@ -402,7 +402,7 @@ def _local_settings_git(query, has_worktree_file):
 def _claude_local_settings(contents, query, git_diagnostic):
     if query is not None:
         report = _local_settings_git(query, contents is not None)
-    elif contents is None:
+    elif contents is None and git_diagnostic["status"] == "NOT_APPLICABLE":
         report = {"git_state": "UNKNOWN", "status": "NOT_CONFIGURED"}
     else:
         report = {"git_state": "UNKNOWN", **git_diagnostic}

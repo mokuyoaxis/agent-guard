@@ -235,6 +235,14 @@ class ClaudeLocalSettingsTests(WorkspaceFixture):
                          ("UNKNOWN", "WARN", "GIT_QUERY_FAILED"))
         self.assertEqual(corrupt["worktree_rule_counts"], {})
 
+        # A workspace mismatch warns even when the local settings file is absent from the worktree.
+        subdir = self.root / "nested"
+        subdir.mkdir()
+        mismatch = doctor.diagnose(subdir)["checks"]["claude_local_settings"]
+        self.assertEqual((mismatch["git_state"], mismatch["worktree_state"], mismatch["status"], mismatch["code"]),
+                         ("UNKNOWN", "MISSING", "WARN", "GIT_WORKSPACE_MISMATCH"))
+        self.assertIsNone(mismatch["worktree_rule_counts"])
+
 
 class WorkspaceDoctorTests(WorkspaceFixture):
     def test_config_source_fallback_and_distinct_input_errors(self):

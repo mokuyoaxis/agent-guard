@@ -15,15 +15,6 @@
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/anniversary-1128-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/anniversary-1128.svg">
-    <img src="assets/anniversary-1128.svg" width="30" height="30" alt="Nov 28 Anniversary Special Edition Mark (M and Iris)">
-  </picture><br>
-  <sub>Nov 28 Anniversary Special Edition · 2026-11-28 &amp; Agent Guard 0.3.3 only</sub>
-</p>
-
 Coding agents fail in predictable ways: an over-broad `rm` wipes uncommitted work, a diagnostic dump leaks credentials, or a CLI update silently breaks a hook. **Agent Guard** puts zero-dependency deterministic safety checkpoints, transaction-level recovery, value-free multi-channel egress checks, and empirical L0/L1/L2 verification around your coding agent, backed by a shared Python Core (`3.9+`) and optional host integrations.
 
 > [!IMPORTANT]

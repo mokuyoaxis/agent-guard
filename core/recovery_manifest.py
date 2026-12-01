@@ -28,6 +28,12 @@ def _valid_record(record):
     return True
 
 
+def _is_link(info):
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def read_records(path, *, limits=None):
     """Read the journal once, optionally with byte, line and per-line bounds."""
     max_bytes, max_lines, max_line_bytes = limits if limits is not None else (None, None, None)
@@ -35,10 +41,18 @@ def read_records(path, *, limits=None):
     coverage = {"complete": True, "lines_read": 0, "bytes_read": 0, "invalid_records": 0,
                 "max_bytes": max_bytes, "max_lines": max_lines, "issues": []}
     try:
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        before = os.lstat(path)
+        if _is_link(before) or not stat.S_ISREG(before.st_mode):
+            raise ValueError("manifest must be regular")
+        flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+        descriptor = os.open(path, flags)
         with os.fdopen(descriptor, "rb") as source:
-            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            opened = os.fstat(source.fileno())
+            if not stat.S_ISREG(opened.st_mode):
                 raise ValueError("manifest must be regular")
+            if before.st_ino and opened.st_ino and (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+                raise ValueError("manifest changed before read")
             while True:
                 size = -1 if limits is None else min(max_bytes - coverage["bytes_read"], max_line_bytes) + 1
                 raw = source.readline(size)

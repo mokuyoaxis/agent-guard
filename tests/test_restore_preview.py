@@ -6,13 +6,15 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from adapters.mcp.operations import Operations
-from core import messages, recovery
+from core import messages, recovery, recovery_manifest
 from tests.helpers import RepoFixture, git_available
 
 
@@ -84,6 +86,84 @@ class RestorePreviewTests(RepoFixture):
         self.assertEqual(mcp_preview["result"], result)
         self.assertEqual(self._inventory(), before)
 
+        # Direct restore execution also fails closed with structured JSON (no crash / protocol error).
+        executed = _run_script("restore.py", "sample-prefix", "--json", cwd=self.root)
+        self.assertEqual(executed.returncode, 1, executed.stderr)
+        exec_report = json.loads(executed.stdout)
+        self.assertFalse(exec_report["ok"])
+        self.assertEqual(exec_report["state"], "UNKNOWN")
+        self.assertEqual(exec_report["manifest_coverage"], coverage)
+        self.assertIn("incomplete", exec_report["error"])
+        exec_text = _run_script("restore.py", "sample-prefix", cwd=self.root)
+        self.assertEqual(exec_text.returncode, 1)
+        self.assertIn("Manifest coverage incomplete (MANIFEST_UNREADABLE)", exec_text.stderr)
+        mcp_restore = operations.call("restore", {"txid": "sample-prefix"})
+        self.assertFalse(mcp_restore["ok"])
+        self.assertEqual(mcp_restore["exit_code"], 1)
+        self.assertEqual(mcp_restore["result"]["state"], "UNKNOWN")
+        self.assertEqual(mcp_restore["result"]["manifest_coverage"], coverage)
+
+    def test_restore_execution_fails_closed_on_corrupt_truncated_or_linked_manifest(self):
+        self.write("doc.txt", "synthetic valuable text\n")
+        deleted = _run_script("safe_delete.py", "--json", "doc.txt", cwd=self.root)
+        self.assertEqual(deleted.returncode, 0, deleted.stderr)
+        deleted_report = json.loads(deleted.stdout)
+        txid = deleted_report["txid"]
+        trash_copy = Path(deleted_report["moved"][0]["trash"])
+        manifest = Path(self.root, ".agent-trash", "manifest.jsonl")
+        original_manifest = manifest.read_bytes()
+
+        # Trailing truncated line containing CRLF + Ctrl-Z (0x1A) must fail closed in binary mode.
+        corrupt_tail = b"\r\n{\"type\":\"purged\",\"txid\":\"\x1a"
+        manifest.write_bytes(original_manifest + corrupt_tail)
+        records, coverage = recovery_manifest.read_records(manifest)
+        self.assertFalse(coverage["complete"])
+        self.assertEqual(coverage["bytes_read"], len(original_manifest) + len(corrupt_tail))
+        self.assertIn("MANIFEST_INCOMPLETE_LINE", coverage["issues"])
+        self.assertTrue(records)
+
+        cli_restore = _run_script("restore.py", txid, "--json", cwd=self.root)
+        self.assertEqual(cli_restore.returncode, 1, cli_restore.stderr)
+        cli_report = json.loads(cli_restore.stdout)
+        self.assertFalse(cli_report["ok"])
+        self.assertEqual(cli_report["state"], "UNKNOWN")
+        self.assertFalse(cli_report["manifest_coverage"]["complete"])
+        self.assertIn("MANIFEST_INCOMPLETE_LINE", cli_report["manifest_coverage"]["issues"])
+        self.assertFalse(Path(self.root, "doc.txt").exists())
+        self.assertTrue(trash_copy.is_file())
+
+        mcp_restore = Operations(self.root).call("restore", {"txid": txid})
+        self.assertFalse(mcp_restore["ok"])
+        self.assertEqual(mcp_restore["exit_code"], 1)
+        self.assertEqual(mcp_restore["result"]["state"], "UNKNOWN")
+        self.assertFalse(Path(self.root, "doc.txt").exists())
+        self.assertTrue(trash_copy.is_file())
+
+        # Symlinks and Windows reparse points are refused without following.
+        if os.name == "posix":
+            target = Path(self.root, ".agent-trash", "real-manifest.jsonl")
+            target.write_bytes(original_manifest)
+            manifest.unlink()
+            manifest.symlink_to(target)
+            _, link_cov = recovery_manifest.read_records(manifest)
+            self.assertFalse(link_cov["complete"])
+            self.assertEqual(link_cov["issues"], ["MANIFEST_UNREADABLE"])
+            manifest.unlink()
+            target.rename(manifest)
+        else:
+            manifest.write_bytes(original_manifest)
+
+        fake_stat = mock.Mock(
+            st_mode=stat.S_IFREG | 0o600,
+            st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+        )
+        with mock.patch("core.recovery_manifest.os.lstat", return_value=fake_stat), \
+             mock.patch("core.recovery_manifest.os.open") as opener:
+            _, reparse_cov = recovery_manifest.read_records(manifest)
+        opener.assert_not_called()
+        self.assertFalse(reparse_cov["complete"])
+        self.assertEqual(reparse_cov["issues"], ["MANIFEST_UNREADABLE"])
+
     def test_preview_ready_transaction_is_zero_write_and_resolves_short_prefix(self):
         self.write("doc.txt", "synthetic valuable text\n")
         deleted = _run_script("safe_delete.py", "--json", "doc.txt", cwd=self.root)
@@ -141,6 +221,9 @@ class RestorePreviewTests(RepoFixture):
         ambiguous_text = _run_script("restore.py", "preview", "dup-prefix", cwd=self.root)
         self.assertEqual(ambiguous_text.returncode, 2)
         self.assertIn("ambiguous", ambiguous_text.stderr)
+        ambiguous_exec = _run_script("restore.py", "dup-prefix", "--json", cwd=self.root)
+        self.assertEqual(ambiguous_exec.returncode, 2)
+        self.assertEqual(json.loads(ambiguous_exec.stdout)["error_code"], "AMBIGUOUS_TXID")
         self.assertEqual(self._inventory(), after_manifest)
 
     def test_preview_conflict_comparison_never_leaks_content_or_digest(self):

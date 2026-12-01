@@ -15,15 +15,6 @@
   <a href="README.md">English</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/anniversary-1128-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/anniversary-1128.svg">
-    <img src="assets/anniversary-1128.svg" width="30" height="30" alt="11.28 纪念日特别版徽标（M 与鸢尾花）">
-  </picture><br>
-  <sub>11.28 纪念日特别版 · 仅限 2026-11-28 与 Agent Guard 0.3.3</sub>
-</p>
-
 编码 Agent 经常在可预见的地方出错：一条范围过宽的 `rm` 清空未提交的改动，一段调试日志把凭据带进提交或提示词，或者宿主工具升级后旧 hook 悄悄失效。**Agent Guard** 基于零依赖的共享 Python Core（`3.9+`）与可选宿主适配层，为编码 Agent 提供确定性的事务级可恢复保护、多通道无原文外发防护、L0 成对校准与工作区只读体检。
 
 > [!IMPORTANT]

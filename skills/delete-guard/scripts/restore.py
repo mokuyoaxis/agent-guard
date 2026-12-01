@@ -43,7 +43,9 @@ def resolve_txid(engine, raw_txid):
     """Resolve an exact transaction ID or unique CLI prefix without mutating state."""
     if not isinstance(raw_txid, str) or not _PREFIX_RE.fullmatch(raw_txid):
         return raw_txid
-    txs = engine.transactions()
+    txs, coverage = engine.transactions_with_coverage()
+    if not coverage["complete"]:
+        return raw_txid
     if raw_txid in txs:
         return raw_txid
     match = unique_prefix(raw_txid, txs.keys(), "transaction")
@@ -60,8 +62,7 @@ def restore_audit_event(txid, force, report, *, selective=False):
         "error_count": len(report.get("errors", [])) + bool(report.get("error")),
     }
     if report.get("error"):
-        # Invalid/unknown caller input is not an established transaction ID.
-        # Keep correlation without copying arbitrary input into the audit log.
+        # Hash the ID on refusal to preserve correlation and protect raw input.
         event["txid_sha256"] = hashlib.sha256(
             txid.encode("utf-8", errors="surrogatepass")).hexdigest()
     else:
@@ -228,19 +229,18 @@ def main() -> int:
             return 2
         return 0 if report["ok"] else 1
 
-    if getattr(args, "exact_txid", False):
-        txid = args.txid
-    else:
-        try:
-            txid = resolve_txid(engine, args.txid)
-        except ValueError as exc:
-            if args.as_json:
-                print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
-            else:
-                print(f"error: {exc}", file=sys.stderr)
-            return 2
-
-    report = engine.restore(txid, force=args.force, cwd=selector_cwd, paths=paths)
+    report = engine.restore(
+        args.txid, force=args.force, cwd=selector_cwd, paths=paths,
+        allow_prefix=not getattr(args, "exact_txid", False),
+    )
+    if report.get("error_code") == "AMBIGUOUS_TXID":
+        if args.as_json:
+            print(json.dumps({"ok": False, "error": report["error"], "error_code": "AMBIGUOUS_TXID"},
+                             ensure_ascii=False, indent=2))
+        else:
+            print(f"error: {report['error']}", file=sys.stderr)
+        return 2
+    txid = report.get("txid", args.txid)
     event = restore_audit_event(txid, args.force, report, selective=paths is not None)
     try:
         audit.append(event, os.path.join(engine.trash_root, AUDIT_NAME))
@@ -258,6 +258,8 @@ def main() -> int:
         print(format_execution_summary(report["execution_summary"]))
     else:
         print(format_execution_summary(report["execution_summary"]))
+        if "manifest_coverage" in report:
+            print_manifest_coverage(report["manifest_coverage"])
         if "selected_paths" in report and not report.get("error"):
             print(
                 f"selection: {len(report['selected_paths'])} selected "

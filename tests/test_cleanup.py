@@ -517,6 +517,21 @@ class CleanupTests(RepoFixture):
                 result = json.loads(proc.stdout)
                 self.assertEqual((result["outcome"], result["exit"]), ("refused", 2))
                 self.assertEqual(result["error"], f"{label} does not exist: {missing}")
+        root_cases = (
+            (("--target", "."), "cleanup target"),
+            (("--target", present, "--discard", "."), "discard target"),
+            (("--target", present, "--save-plan", "--select", "."), "selected target"),
+        )
+        for args, label in root_cases:
+            with self.subTest(root_label=label):
+                proc = subprocess.run(
+                    [sys.executable, "-B", str(SCRIPT), "--root", self.root, "--json", *args],
+                    cwd=self.root, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                result = json.loads(proc.stdout)
+                self.assertEqual((result["outcome"], result["exit"]), ("refused", 2))
+                self.assertEqual(result["error"], f"the workspace root cannot be a {label}")
         self.assertEqual(Path(self.root, present).read_text(encoding="utf-8"), "generated")
         self.assertFalse(Path(self.root, ".agent-guard").exists())
         self.assertFalse(Path(self.root, ".agent-trash").exists())

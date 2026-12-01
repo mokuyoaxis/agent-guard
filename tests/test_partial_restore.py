@@ -1,6 +1,7 @@
 """M3b restoration contracts, using only disposable recovery fixtures."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -204,17 +205,22 @@ class PartialRestoreTests(unittest.TestCase):
         code, preview = self.restore_call("cli", "preview", txid, [second.name, first.name])
         self.assertEqual(code, 1, preview)
         self.assertEqual(preview["already_restored"], [str(first)])
-        code, result = self.restore_call("cli", "restore", txid, [second.name, first.name])
-        self.assertEqual(code, 1, result)
-        self.assertEqual(result["restored"], [])
-        self.assertEqual(result["selected_paths"], [])
-        self.assertEqual(self.tree(include_audit=False), before)
-        self.assertTrue(copies[str(second)].is_file())
-        self.assertFalse(second.exists())
-        record = self.audit_event()
-        self.assertTrue(record["selective"])
-        self.assertEqual(record["selected_count"], 0)
-        self.assertNotIn(str(first), json.dumps(record))
+        txid_digest = hashlib.sha256(txid.encode("utf-8")).hexdigest()
+        for requested_id in (txid, txid[:-1]):
+            with self.subTest(txid=requested_id):
+                code, result = self.restore_call("cli", "restore", requested_id, [second.name, first.name])
+                self.assertEqual(code, 1, result)
+                self.assertEqual(result["restored"], [])
+                self.assertEqual(result["selected_paths"], [])
+                self.assertEqual(self.tree(include_audit=False), before)
+                self.assertTrue(copies[str(second)].is_file())
+                self.assertFalse(second.exists())
+                record = self.audit_event()
+                self.assertTrue(record["selective"])
+                self.assertEqual(record["selected_count"], 0)
+                self.assertNotIn(str(first), json.dumps(record))
+                self.assertEqual(record["txid_sha256"], txid_digest)
+                self.assertEqual(result.get("txid"), txid)
 
     def test_known_conflict_stops_selection_and_cli_force_preserves_only_chosen_occupant(self):
         ready = self.write("ready.txt")

@@ -135,14 +135,19 @@ comparison `basis` (`sha256_regular_file`, `size_diff`, `kind_diff`,
 file contents or hash digests. The local MCP server exposes the same read-only
 preflight as [`restore_preview`](mcp.md#tools-and-limits) without `--force`.
 
-In the development version, `restore list` and preview report
-`manifest_coverage` with completeness, observed line and byte counts, and
-reason codes. An absent journal is marked with `missing: true`. A list with
-incomplete coverage exits 1 and shows observed transactions with state
-`UNKNOWN` and unknown recoverable counts. The MCP `transactions` response
-marks that list `partial: true`. Preview reports `can_restore: false` when
-journal coverage is incomplete. Inspect the journal and quarantine binding
-before resuming a restore.
+In the development version, the JSON journal reports from `restore list` and
+`restore preview` include `manifest_coverage` with completeness, observed line
+and byte counts, and reason codes. An absent journal is marked `missing: true`.
+When coverage is incomplete, both commands exit `1`. The list marks observed
+transactions `UNKNOWN` with unknown recoverable counts, and MCP `transactions`
+marks that list `partial: true`. Preview reports `state: "UNKNOWN"` and
+`can_restore: false`.
+
+Direct `restore` checks the journal once before resolving the transaction.
+Incomplete coverage stops execution with exit `1`. The full JSON for this
+refusal includes `state: "UNKNOWN"` and `manifest_coverage`. `--view summary`
+returns only the execution summary. Inspect the journal and quarantine binding before
+resuming a restore.
 
 ### Recovery handoff
 

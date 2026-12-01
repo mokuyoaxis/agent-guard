@@ -588,8 +588,9 @@ class RecoveryEngine:
     def transactions(self, records: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Dict[str, Any]]:
         """Group records and reconcile recorded copy paths (insertion order).
 
-        Query readers may supply validated records. Restore/GC and
-        existing callers omit them and retain the full-manifest behavior.
+        Query and restore callers supply validated records via
+        transactions_with_coverage(). GC and legacy callers omit them and
+        retain the full-manifest behavior.
         """
         out: Dict[str, Dict[str, Any]] = {}
         for record in self.read_manifest() if records is None else records:
@@ -1217,7 +1218,8 @@ class RecoveryEngine:
                 parent = os.path.dirname(parent)
 
     def restore(self, txid: str, force: bool = False,
-                cwd: Optional[str] = None, *, paths=None) -> Dict[str, Any]:
+                cwd: Optional[str] = None, *, paths=None,
+                allow_prefix: bool = False) -> Dict[str, Any]:
         """Undo one transaction or preflight and restore a selection of entries.
 
         Relocations return to their recorded origins; Git snapshots are
@@ -1229,10 +1231,23 @@ class RecoveryEngine:
             refused.update(selected_paths=[], restored=[])
         if not isinstance(txid, str) or not _GC_TXID_RE.fullmatch(txid):
             return {**refused, "error": "invalid quarantine transaction id"}
-        transactions = self.transactions()
+        transactions, coverage = self.transactions_with_coverage()
+        if not coverage["complete"]:
+            return {
+                **refused,
+                "state": "UNKNOWN",
+                "manifest_coverage": coverage,
+                "error": "Quarantine manifest coverage is incomplete. Inspect the journal before restoring.",
+            }
+        if allow_prefix and txid not in transactions:
+            try:
+                txid = unique_prefix(txid, transactions, "transaction") or txid
+            except ValueError as exc:
+                return {**refused, "error": str(exc), "error_code": "AMBIGUOUS_TXID"}
         tx = transactions.get(txid)
         if not tx:
             return {**refused, "error": f"unknown transaction: {txid}"}
+        refused["txid"] = txid
         if tx.get("purged"):
             return {**refused, "state": "PURGED", "error": "quarantine transaction was purged"}
 
@@ -1242,7 +1257,7 @@ class RecoveryEngine:
         restored: List[str] = []
         conflicts: List[str] = []
         errors: List[str] = []
-        report = {"ok": False, "restored": restored, "conflicts": conflicts, "errors": errors, **selection}
+        report = {"ok": False, "txid": txid, "restored": restored, "conflicts": conflicts, "errors": errors, **selection}
         if paths is not None:
             rows, blocking, _, _ = self._restore_preflight(txid, tx, items, selective=True)
             errors.extend(blocking)
