@@ -436,7 +436,7 @@ is non-destructive: it refuses to overwrite anything that now exists at the
 origin unless a human passes `--force`. Git snapshots are stored as stashes
 named `agent-guard:<txid>`; restore applies them and never drops them.
 
-In the development version, `restore.py list` and `preview` report
+In `0.3.4+`, `restore.py list` and `preview` report
 `manifest_coverage`. When journal coverage is incomplete, preview reports
 `can_restore: false` and direct restore stops with exit `1`. The full JSON
 for this refusal includes `state: "UNKNOWN"` and `manifest_coverage`.

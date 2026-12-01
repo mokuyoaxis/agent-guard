@@ -21,7 +21,7 @@ Core and host adapters provide shared infrastructure, while [recovery-audit](../
 | [Lab](#lab) / 防守验测 | 校准流程、任务模板与示例 |
 | [Research](#research) / 防守研究 | 来源、发送授权、父子代理与任务效用研究 |
 | [Reports](#reports) / 测试报告 | 按宿主与版本记录的实测证据与已知缺口 |
-| [Releases](#releases) / 发布记录 | `0.3.3` 与各历史发行说明（当前主线维护见[变更摘要](releases/unreleased.md)） |
+| [Releases](#releases) / 发布记录 | `0.3.4` 与各历史发行说明（当前主线维护见[变更摘要](releases/unreleased.md)） |
 | [History](#history) / 历史设计与经验 | 早期设计方案、实现教训与事故记录 |
 
 ## Guides
@@ -119,6 +119,7 @@ coverage rather than treating every historical result as current acceptance.
 
 | Document / 文档 | Scope / 范围 |
 |---|---|
+| [0.3.4](releases/release-notes-0.3.4.md) | 13 对 L0 生命周期校准、`doctor workspace` `.claude/settings.local.json` 检查、恢复查询与执行共享 `manifest_coverage` fail-closed、Cleanup 角色报错与交接指南对齐、Cursor CLI stdio MCP 证据与 11.28 徽标收口 |
 | [0.3.3](releases/release-notes-0.3.3.md) | Exfil-guard `safe_read`（CLI/MCP 第 15 工具）与操作者受控配置编辑 CLI、Delete-guard 按需隔离区空间计量与选择性按路径恢复、跨平台 `doctor workspace` 配置策略检查与 11.28 特别版徽标 |
 | [0.3.2](releases/release-notes-0.3.2.md) | Exfil-guard TOML/审计/MCP/Git Hook/八凭据/导出与 Bash 预检、Delete-guard 策略与恢复预览/内联删除拦截/PowerShell 交接、L0 生命周期校准与工作区体检 |
 | [0.3.1](releases/release-notes-0.3.1.md) | Cleanup 确认屏与短前缀、精确/任务 GC、跨文件系统暂存恢复、工作区额度设置 CLI 与三套 Skill 安装 |

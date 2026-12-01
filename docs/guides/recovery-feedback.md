@@ -3,7 +3,7 @@
 Clear operational feedback helps operators and coding agents tell three things apart: whether local adapter wiring initialized properly, what a guard verdict actually proves, and whether quarantined recovery copies still occupy disk. This guide covers status diagnostics (`agent_guard_status`, `doctor`), what `ALLOW_NOOP` does and does not guarantee, quarantine storage notices and manual GC, and optional Kimi Stop recovery feedback.
 
 > [!NOTE]
-> **Version scope:** Core CLI/DSH storage and `ALLOW_NOOP` diagnostics landed in `0.2.5`, Kimi Stop feedback in `0.2.6`, receipt-derived [execution summaries](maintenance-output.md#fixed-execution-summaries) plus bounded [`status` overviews](read-only-query.md) (`--view overview`, preserving legacy `--json` defaults without adding a UI panel) in **`0.3.0`**, staged cross-filesystem recovery (`manual_review_items`), exact-`txid` GC commands, unique prefixes, and `gc.py --task ID` in **`0.3.1`**, read-only `restore.py preview` / MCP `restore_preview` plus Windows PowerShell-quoted handoff commands in **`0.3.2`**, and on-demand `--measure-storage` plus multi-receipt transaction state reconciliation and selective path restore (`restore --path` / MCP `paths`) in **`0.3.3`**. See [maintenance acceptance](../reports/test-report-maintenance-0.3.0.md#regression-and-package-checkpoints) and [0.3.3 notes](../releases/release-notes-0.3.3.md) for recorded checks.
+> **Version scope:** Core CLI/DSH storage and `ALLOW_NOOP` diagnostics landed in `0.2.5`, Kimi Stop feedback in `0.2.6`, receipt-derived [execution summaries](maintenance-output.md#fixed-execution-summaries) plus bounded [`status` overviews](read-only-query.md) (`--view overview`, preserving legacy `--json` defaults without adding a UI panel) in **`0.3.0`**, staged cross-filesystem recovery (`manual_review_items`), exact-`txid` GC commands, unique prefixes, and `gc.py --task ID` in **`0.3.1`**, read-only `restore.py preview` / MCP `restore_preview` plus Windows PowerShell-quoted handoff commands in **`0.3.2`**, on-demand `--measure-storage` plus multi-receipt transaction state reconciliation and selective path restore (`restore --path` / MCP `paths`) in **`0.3.3`**, and shared single-read `manifest_coverage` validation across `restore list`, `preview`, MCP `transactions`, and fail-closed `restore` execution plus the recovery handoff workflow in **`0.3.4`**. See [maintenance acceptance](../reports/test-report-maintenance-0.3.0.md#regression-and-package-checkpoints) and [0.3.4 notes](../releases/release-notes-0.3.4.md) for recorded checks.
 >
 > **Reading `0.3.0` summaries:** Explicit `--view summary` omits per-row receipt details (capture full output on the initial call if you need row-level records rather than re-running a mutation), missing receipts remain labeled unknown, GC inventory is best effort, and summaries never claim unmeasured physical disk space reclaimed.
 
@@ -135,7 +135,7 @@ comparison `basis` (`sha256_regular_file`, `size_diff`, `kind_diff`,
 file contents or hash digests. The local MCP server exposes the same read-only
 preflight as [`restore_preview`](mcp.md#tools-and-limits) without `--force`.
 
-In the development version, the JSON journal reports from `restore list` and
+In `0.3.4+`, the JSON journal reports from `restore list` and
 `restore preview` include `manifest_coverage` with completeness, observed line
 and byte counts, and reason codes. An absent journal is marked `missing: true`.
 When coverage is incomplete, both commands exit `1`. The list marks observed

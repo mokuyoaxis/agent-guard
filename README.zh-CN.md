@@ -7,7 +7,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm 稳定版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.3.3.md"><img src="https://img.shields.io/badge/notes-0.3.3-5B6B7A" alt="0.3.3 说明"></a>
+  <a href="docs/releases/release-notes-0.3.4.md"><img src="https://img.shields.io/badge/notes-0.3.4-5B6B7A" alt="0.3.4 说明"></a>
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@
 |---|---|---|
 | **Delete-guard** | 受支持破坏性删除前的隔离保全与 Git 快照；内联脚本删除双重锚定拦截；Cleanup Copilot 盘点与获准维护任务；按工作区生效的容量、速率/重复限制、保护路径与受控可再生模式；按需只读隔离区空间计量（`--measure-storage`）、只读恢复预览、跨回执归并与选择性按路径恢复、手动 GC 与可选本地 MCP 工具（默认 15 工具／Codex 16 工具） | [Skill 与 CLI](skills/delete-guard/SKILL.md) · [Cleanup Copilot](docs/guides/cleanup-plan.md) · [删除限制](docs/guides/deletion-limits.md) · [统一只读查询](docs/guides/read-only-query.md) · [恢复与 GC](docs/guides/recovery-feedback.md) · [MCP 工具](docs/guides/mcp.md) · [MCP doctor](docs/guides/mcp.md#diagnose-a-local-service-028) |
 | **Exfil-guard** | 无原文扫描待外发文本中的凭据格式、凭据源引用与宿主标识路径；基于计划验证的安全脱敏与可选元数据审计；脱敏分页只读入口（`agent-guard-safe-read` 与 MCP `safe_read`）；不暴露标量值的 JSON / `.env` / TOML 配置结构视图（`safe_view`）；基于独立白名单策略的本地标量配置编辑（`agent-guard-config-edit`）；文件导出预检（`agent-guard-exfil-export`）、本地 Git Hook、MCP 工具与可选 Bash 预检 | [Skill 与 CLI](skills/exfil-guard/SKILL.md) · [脱敏只读](skills/exfil-guard/SKILL.md#safe-redacted-read) · [受控配置编辑](skills/exfil-guard/SKILL.md#guarded-config-editing) · [检测规则与导出](skills/exfil-guard/references/rules.md) · [安全配置视图](skills/exfil-guard/SKILL.md#safe-config-view) · [Git Hook](adapters/git/README.md) |
-| **Guard-lab 与 Doctor** | 在一次性夹具中运行四项回环对照与 L0 成对生命周期校准（`lifecycle-calibration`），投放非秘密合成标记并执行关闭／开启防护的配对比较；只读 `agent-guard-doctor workspace` 巡检删除与配置编辑策略、Skill 链接、Git Hook 与持久载体隐形 Unicode 走私 | [Lab 指南](docs/lab/guard-lab.md) · [生命周期校准](docs/lab/guard-lab.md#lifecycle-calibration) · [工作区体检](docs/guides/host-drift.md#workspace-doctor) · [四控制示例](docs/lab/blue-team-calibration.md) |
+| **Guard-lab 与 Doctor** | 在一次性夹具中运行四项回环对照与 13 对 L0 生命周期校准（`lifecycle-calibration`），投放非秘密合成标记并执行关闭／开启防护的配对比较；只读 `agent-guard-doctor workspace` 巡检删除与配置编辑策略、`.claude/settings.local.json` Git／工作树暴露、Skill 链接、Git Hook 与持久载体隐形 Unicode 走私 | [Lab 指南](docs/lab/guard-lab.md) · [生命周期校准](docs/lab/guard-lab.md#lifecycle-calibration) · [工作区体检](docs/guides/host-drift.md#workspace-doctor) · [四控制示例](docs/lab/blue-team-calibration.md) |
 
 Core 与适配器构成上述模块的共享底座。若事故已经发生，可辅助使用 [recovery-audit](skills/recovery-audit/SKILL.md) 从尚存的 Git、会话与缓存记录中审计并重建工作区。
 
@@ -43,10 +43,10 @@ Core 与适配器构成上述模块的共享底座。若事故已经发生，可
 
 Core 需要 **Python 3.9+** 与 **Git**（示例默认使用 POSIX Shell）。可选本地 MCP 适配器需要 **Python 3.10+** 及单独安装的[固定版本 MCP SDK](docs/guides/mcp.md)。
 
-将当前稳定版 **`0.3.3`** 安装到长期保留的用户目录：
+将当前稳定版 **`0.3.4`** 安装到长期保留的用户目录：
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.3
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.4
 ```
 
 安装后的包根目录为 `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard`（请保留 `@mokuyoaxis/` 作用域）。也可以直接使用源码仓库：
@@ -56,13 +56,14 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-具体发行资产可在 [GitHub Release (`0.3.3`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.3) 与 [npm (`0.3.3`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.3) 查看。离线 tarball 安装、版本升级及扩展运行要求（如可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
+具体发行资产可在 [GitHub Release (`0.3.4`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.4) 与 [npm (`0.3.4`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.4) 查看。离线 tarball 安装、版本升级及扩展运行要求（如可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
 
 <details>
-<summary>版本演进与可选通道（0.2.4 – 0.3.3）</summary>
+<summary>版本演进与可选通道（0.2.4 – 0.3.4）</summary>
 
 | 版本 | 核心变更 |
 |---|---|
+| **[0.3.4](docs/releases/release-notes-0.3.4.md)** | L0 `lifecycle-calibration` 扩充至 13 对／26 项（`selective_restore_storage`、`safe_read`；Windows 适用 11 对）；只读 `doctor workspace` 新增 `.claude/settings.local.json` 检查（`checks.claude_local_settings`）；二进制与链接安全的 `manifest_coverage` 贯通 `restore list`、`preview`、MCP `transactions`（`partial: true`）与直接 `restore` 执行 fail-closed；Cleanup 目标角色报错对齐、恢复交接指南、Cursor CLI `2026.11.22-e9042b2` stdio MCP 证据与双语 README 11.28 徽标收口 |
 | **[0.3.3](docs/releases/release-notes-0.3.3.md)** | Exfil-guard 脱敏分页只读入口（`agent-guard-safe-read` 及默认第 15／Codex 第 16 项 MCP 工具 `safe_read`）与操作者白名单标量配置编辑 CLI（`agent-guard-config-edit`，覆盖 JSON 与单行 `.env`，17 项 npm CLI 入口、7 项 `exfil-guard` Skill 入口）；Delete-guard 按需隔离区空间计量（`status --view overview --measure-storage` 含已验 Top-10 排行）与跨历史回执归并的选择性恢复（`restore --path` / MCP `paths`）；跨平台 `doctor workspace` 新增 `config_edit_policy` 核验；双语 README 收录 11.28 纪念日特别版徽标 |
 | **[0.3.2](docs/releases/release-notes-0.3.2.md)** | Exfil-guard TOML 安全视图、可选外发审计、3 项 MCP 工具、本地 Git Hook、八类现代凭据、`agent-guard-exfil-export` 与 opt-in Bash 预检；Delete-guard `protect`/`regenerable` 策略 CLI 与整树敏感源守卫、只读 `restore.py preview` 及 MCP `restore_preview`（14 默认／15 Codex）、内联脚本删除拦截、Windows PowerShell 交接格式化；L0 成对 `lifecycle-calibration`、只读 `agent-guard-doctor workspace`（含隐形 Unicode 载体走私检测） |
 | **[0.3.1](docs/releases/release-notes-0.3.1.md)** | Cleanup 终端确认屏重构（永久删除置顶、可读/精确容量、超 20 根目录汇总与只读清单）、CLI 唯一短前缀 ID、多目标 `--targets-file` 引导、精确 `txid` 与 `gc.py --task` 清理、跨文件系统暂存恢复与 `manual_review_items`、`agent-guard-delete-policy` 额度 CLI、三套 Skill 安装器 |
@@ -173,7 +174,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 | **Cursor CLI** | `2026.11.22-e9042b2` | 正式 Agent Guard `0.3.3` 通过项目按需接入的本地 stdio MCP，实测指定项恢复及原位占用时的冲突处理 | 原生 Shell 和编辑器 Hook 待单独验证 | [项目 MCP 配置](docs/guides/mcp.md#cursor) |
 | **其他宿主** | — | 支持 Skill / CLI / MCP 协作式运行 | 参照[适配指南](adapters/INTEGRATION.md)完成本地接入，并实测确实阻塞危险调用后再声明原生拦截能力 | [适配指南](adapters/INTEGRATION.md) |
 
-日常巡检可使用 `doctor.py workspace` 只读核查工作区删除与配置编辑策略、Skill 链接、Git Hook 与白名单持久载体中的隐形 Unicode 走私，并使用 `doctor.py kimi|claude --probe` 与 `--check-drift` 对照兼容性档案检查本地宿主配置（`PASS` 仅代表本地接线完整，不证明实时宿主已加载 hook）。显式 `live sentinel` 会发起单次根代理 Bash 采样并可能消耗模型额度，详见[宿主漂移与工作区体检指南](docs/guides/host-drift.md)。
+日常巡检可使用 `doctor.py workspace` 只读核查工作区删除与配置编辑策略、`.claude/settings.local.json` Git／工作树暴露、Skill 链接、Git Hook 与白名单持久载体中的隐形 Unicode 走私，并使用 `doctor.py kimi|claude --probe` 与 `--check-drift` 对照兼容性档案检查本地宿主配置（`PASS` 仅代表本地接线完整，不证明实时宿主已加载 hook）。显式 `live sentinel` 会发起单次根代理 Bash 采样并可能消耗模型额度，详见[宿主漂移与工作区体检指南](docs/guides/host-drift.md)。
 
 ## 文档索引
 
@@ -185,7 +186,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 | [威胁模型](docs/design/threat-model.md) | 同权限假设、攻击面与向内核隔离演进的路径 |
 | [兼容契约](docs/design/compatibility.md) | 适配器接口约定与版本兼容边界 |
 | [蓝队研究](docs/research/README.md) | 防守实验方法、去敏报告与零模型校准基线 |
-| [0.3.3 发布说明](docs/releases/release-notes-0.3.3.md) · [0.3.2 说明](docs/releases/release-notes-0.3.2.md) | 版本功能汇总、升级影响与验收范围 |
+| [0.3.4 发布说明](docs/releases/release-notes-0.3.4.md) · [0.3.3 说明](docs/releases/release-notes-0.3.3.md) | 版本功能汇总、升级影响与验收范围 |
 
 ## 参与贡献
 

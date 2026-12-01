@@ -2,14 +2,20 @@
 
 <a id="current-unreleased-scope"></a>
 
-## Development changes ahead of 0.3.3
+No unreleased feature changes sit ahead of **[0.3.4](release-notes-0.3.4.md)** yet.
+The next section ships in **[0.3.4](release-notes-0.3.4.md)** (absent from
+published `0.3.3`). Before registry installation, verify the exact
+[GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.4)
+and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.4).
 
-These maintenance changes sit on `main` ahead of published **[0.3.3](release-notes-0.3.3.md)** (package manifest remains `0.3.3` until a release is cut):
+## Maintenance and hardening changes (0.3.4)
 
 - **L0 paired lifecycle calibration (`13 pairs / 26 checks`):** Expands `lifecycle-calibration` with `recovery_conflict.selective_restore_storage` (selective restore reconciled with `--measure-storage` and metadata-only audit) and `exfil_read.safe_read` (benign read, default redaction, `--fail-on-redaction`, and Windows `UNSUPPORTED_PLATFORM` denominator separation at 11 supported pairs). [Lifecycle calibration](../lab/guard-lab.md#lifecycle-calibration)
 - **Workspace doctor `.claude/settings.local.json` check:** Adds read-only, value-free `checks.claude_local_settings` reusing bounded carrier reads to report Git index/ignore state (`TRACKED`, `IGNORED`, `UNTRACKED`, `UNKNOWN`) and working-tree `worktree_rule_counts`, disables pathname-based `core.fsmonitor` during Git queries, and surfaces Git query/workspace-mismatch warnings even when the local file is absent from the worktree. [Workspace doctor](../guides/host-drift.md#workspace-doctor)
 - **Shared manifest coverage across recovery queries and execution.** The journal reader uses binary mode and rejects detected symbolic links and Windows reparse points. `restore list` and `restore preview` report `manifest_coverage`. MCP `transactions` marks incomplete results `partial: true`. Direct `restore` validates coverage and resolves the transaction from one read. Incomplete coverage stops execution with exit `1` and returns `state: "UNKNOWN"` and `manifest_coverage` in the full JSON receipt. An ambiguous CLI prefix exits `2` with `AMBIGUOUS_TXID`. [Recovery preview & handoff](../guides/recovery-feedback.md#read-only-restore-preview)
 - **Cleanup CLI role messages & host/README maintenance:** Distinguishes `cleanup target`, `discard target`, and `selected target` for missing and workspace-root path errors; adds recovery handoff guidance and aligns `RESTORABLE` state wording; records Cursor CLI `2026.11.22-e9042b2` opt-in local stdio MCP validation; and retires the `2026-11-28` / `0.3.3`-only Nov 28 Anniversary Special Edition emblem from the bilingual `README`s on `main` (preserved on tag `0.3.3`).
+
+## Published maintenance history
 
 The next three sections ship in **[0.3.3](release-notes-0.3.3.md)** (absent from
 published `0.3.2`). Before registry installation, verify the exact
@@ -59,8 +65,6 @@ and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.3)
 - `install_skill.py` validates all 7 `exfil-guard` entrypoints (`+safe_read`,
   `+edit_config`), `doctor mcp` checks 15 default / 16 Codex tools, and
   `package.json` exposes 17 npm CLI entrypoints. [Skill installation](../guides/skill-installation.md)
-
-## Published maintenance history
 
 The next three sections ship in **[0.3.2](release-notes-0.3.2.md)** (absent from
 published `0.3.1`). Before registry installation, verify the exact

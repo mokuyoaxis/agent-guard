@@ -87,8 +87,8 @@ agent-guard-lab report --evidence-dir /tmp/ag-lifecycle/evidence --json
 This L0 suite checks the local configuration, deletion boundary, Cleanup
 approval, recovery and Exfil contracts on disposable synthetic workspaces.
 Each pair checks a protective outcome and a benign outcome through the same
-entry point. The 0.3.2 and 0.3.3 releases include 11 pairs. The development
-suite includes 13 pairs. It follows a selective restore through preview,
+entry point. The 0.3.2 and 0.3.3 releases include 11 pairs. Release 0.3.4+
+includes 13 pairs. It follows a selective restore through preview,
 restore and storage measurement, and checks ordinary `safe_read` output,
 default redaction and refusal with `--fail-on-redaction`. The suite uses zero
 model calls and opens no observer. The cross-filesystem recovery pair
@@ -96,8 +96,8 @@ simulates journal records for a relocation.
 
 The result keeps supported and passed pairs separate from the declared total.
 On Windows the POSIX-descriptor export pair reports `UNSUPPORTED_PLATFORM`.
-The development suite also reports that status for `safe_read`. Windows has
-10 supported pairs in 0.3.2 and 0.3.3 and 11 in the development suite.
+Release 0.3.4+ also reports that status for `safe_read`. Windows has
+10 supported pairs in 0.3.2 and 0.3.3 and 11 in 0.3.4+.
 Exit 0 means all supported checks passed, exit 2 means a contract mismatch and
 exit 4 means the result is inconclusive.
 `report` reads the stored report without rebuilding it. The evidence directory

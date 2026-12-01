@@ -29,7 +29,7 @@ preferred Exfil file is unreadable and a legacy file is active, the report
 includes the failure and the actual source. A Hook framework declaration alone
 produces a warning when the active wiring cannot be confirmed.
 
-The development suite adds `checks.claude_local_settings` for
+In `0.3.4+`, `workspace` adds `checks.claude_local_settings` for
 `.claude/settings.local.json`. It warns when Git tracks the path or when a
 local copy is untracked and unignored. Tracking takes precedence over ignore
 rules. An ignored, readable copy passes the Git check. With no Git worktree
