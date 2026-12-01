@@ -745,6 +745,13 @@ retain their receipts. A repeated execute never resumes a claimed task.
 Inspect task/transaction/source evidence before reviewing remaining targets
 in a new proposal; do not infer rollback from a missing response.
 
+For a `PARTIAL` handoff, read the task summary, then use `view: "details"` to
+identify individual targets. Preview a confirmed recovery transaction before
+restoring it. To check a known unconfirmed directory such as `build`, call
+`cleanup_discover` with `{"scopes":["build"]}`. If the directory is visible,
+report “The cleanup receipt for `build` is unconfirmed. A read-only check shows
+the directory is still present.” [Discovery scope examples](#cleanup-observations-unreleased)
+
 Existing calls retain a 120-second adapter deadline; cleanup_execute has a
 300-second outer deadline to allow two bounded safe_delete groups plus
 preflight. A timeout/disconnect can still leave work or a child process in

@@ -130,7 +130,12 @@ TOOL_DEFINITIONS = {
         "properties": {}, "required": [], "read_only": True, "destructive": False,
     },
     "cleanup_discover": {
-        "description": "Read-only bounded directory overview in the fixed workspace. Optional scopes continue discovery below exact directories. Runtime/cache ownership labels are hints, not proof of obsolescence. Sizes remain unknown; inspect coverage/unexpanded and partial even when ok=true. No executable plan or deletion permission.",
+        "description": ("Read-only bounded directory overview in the fixed workspace. "
+                        "Omit scopes to query the workspace root. For a known subdirectory, pass its literal "
+                        "workspace-relative path, for example scopes=[\"build\"]. "
+                        "In a task handoff, report the recorded receipt state and what is currently visible at that path. "
+                        "Treat runtime/cache ownership labels as hints. Sizes remain unknown. "
+                        "Check coverage, unexpanded paths and partial even when ok=true. No executable plan or deletion permission."),
         "properties": {"scopes": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 64},
                        "max_entries": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 10000},
                        "max_depth": {"type": "integer", "minimum": 1, "maximum": 4, "default": 4}},
