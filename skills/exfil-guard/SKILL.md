@@ -115,14 +115,35 @@ under `tool: "exfil_safe_read"`), and is exposed as the MCP tool `safe_read`.
 In `0.3.3+`, update explicitly allowlisted non-sensitive scalar values in
 workspace JSON or single-line `.env` files through the **operator-only** local
 CLI (`agent-guard-config-edit` / `skills/exfil-guard/scripts/edit_config.py`;
-never exposed as an MCP write tool):
+never exposed as an MCP write tool).
+
+For a workspace-root `config.json` with an existing numeric `/server/port`,
+the operator can allowlist that field with this minimal
+`.agent-guard/config-edit-policy.json`. Add the entry to `files` when a policy
+already exists. If the file is already listed, add the pointer to its
+`editable_keys`.
+
+```json
+{
+  "version": 1,
+  "files": {
+    "config.json": {
+      "format": "json",
+      "editable_keys": ["/server/port"]
+    }
+  }
+}
+```
+
+Run the commands from the workspace root. After reviewing the preview, the
+operator can run the apply command in a terminal and type `APPLY` at the prompt.
 
 ```bash
-# Default read-only preview (reports before_type / before_state only, never raw values):
-agent-guard-config-edit set config.json --key /server/port --value 8080 --type integer --preview --json
+# Read-only preview (default)
+agent-guard-config-edit set config.json --key /server/port --value 8081 --type number --preview --json
 
-# Operator terminal apply (requires dual TTY stdin+stderr and exact APPLY):
-agent-guard-config-edit set config.json --key /server/port --value 8080 --type integer --apply
+# Operator apply (requires TTY stdin and stderr)
+agent-guard-config-edit set config.json --key /server/port --value 8081 --type number --apply
 ```
 
 Edits are default-deny and require an operator-maintained
