@@ -2,13 +2,33 @@
 
 <a id="current-unreleased-scope"></a>
 
-No unreleased feature changes sit ahead of **[0.3.4](release-notes-0.3.4.md)** yet.
-The next section ships in **[0.3.4](release-notes-0.3.4.md)** (absent from
-published `0.3.3`). Before registry installation, verify the exact
+The maintenance items in the next section sit on `main` ahead of published
+**[0.3.4](release-notes-0.3.4.md)** (no version bump, new production dependency,
+or storage migration). Before registry installation, verify the exact
 [GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.4)
 and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.4).
 
+## Maintenance changes (unreleased after 0.3.4)
+
+- **MCP task-handoff and discovery guidance:** Clarifies `cleanup_discover` root
+  vs. explicit workspace-relative subdirectory `scopes` usage and updates
+  `cleanup_task_status` descriptions and the MCP guide to keep `unconfirmed` and
+  `not_dispatched` roots distinct, report historical outcomes for unconfirmed
+  roots as unknown, limit a missing transaction ID to the task receipt, and
+  separate current path visibility from historical disposition, backed by
+  protocol/bootstrap description regressions.
+  [MCP task handoff](../guides/mcp.md#reviewed-maintenance-tasks-030-development)
+- **Guarded config editing Skill examples:** Fixes the `agent-guard-config-edit`
+  port preview and apply examples in `skills/exfil-guard/SKILL.md` from invalid
+  `--type integer` to `--type number` and adds the verified minimal
+  `.agent-guard/config-edit-policy.json` snippet with merge guidance for
+  existing policies.
+  [Guarded config editing](../../skills/exfil-guard/SKILL.md#guarded-config-editing)
+
 ## Maintenance and hardening changes (0.3.4)
+
+The items below ship in **[0.3.4](release-notes-0.3.4.md)** (absent from
+published `0.3.3`).
 
 - **L0 paired lifecycle calibration (`13 pairs / 26 checks`):** Expands `lifecycle-calibration` with `recovery_conflict.selective_restore_storage` (selective restore reconciled with `--measure-storage` and metadata-only audit) and `exfil_read.safe_read` (benign read, default redaction, `--fail-on-redaction`, and Windows `UNSUPPORTED_PLATFORM` denominator separation at 11 supported pairs). [Lifecycle calibration](../lab/guard-lab.md#lifecycle-calibration)
 - **Workspace doctor `.claude/settings.local.json` check:** Adds read-only, value-free `checks.claude_local_settings` reusing bounded carrier reads to report Git index/ignore state (`TRACKED`, `IGNORED`, `UNTRACKED`, `UNKNOWN`) and working-tree `worktree_rule_counts`, disables pathname-based `core.fsmonitor` during Git queries, and surfaces Git query/workspace-mismatch warnings even when the local file is absent from the worktree. [Workspace doctor](../guides/host-drift.md#workspace-doctor)

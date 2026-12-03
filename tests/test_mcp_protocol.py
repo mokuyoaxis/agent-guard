@@ -116,6 +116,19 @@ class McpBootstrapTests(unittest.TestCase):
             self.assertIn("SDK is optional", result.stderr)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_handoff_tool_descriptions_preserve_scope_and_receipt_boundaries(self):
+        from adapters.mcp.server import TOOL_DEFINITIONS
+
+        discover = TOOL_DEFINITIONS["cleanup_discover"]["description"]
+        self.assertIn("Omit scopes to query the workspace root.", discover)
+        self.assertIn("recorded receipt state and what is currently visible", discover)
+
+        status = TOOL_DEFINITIONS["cleanup_task_status"]["description"]
+        self.assertIn("Keep unconfirmed and not_dispatched distinct.", status)
+        self.assertIn("report its historical outcome as unknown.", status)
+        self.assertIn("absent from the task receipt", status)
+        self.assertIn("present at inspection time", status)
+
 
 @unittest.skipUnless(SDK_AVAILABLE, "optional MCP SDK required for real stdio protocol tests")
 class McpProtocolTests(unittest.TestCase):
@@ -168,6 +181,9 @@ class McpProtocolTests(unittest.TestCase):
             self.assertEqual(schema["properties"]["channel"]["enum"], sorted(redaction.CHANNELS))
             self.assertEqual(set(schema["required"]), {"text", "channel"})
             self.assertFalse(by_name[name]["annotations"]["destructiveHint"])
+        from adapters.mcp.server import TOOL_DEFINITIONS
+        for name in ("cleanup_discover", "cleanup_task_status"):
+            self.assertEqual(by_name[name]["description"], TOOL_DEFINITIONS[name]["description"])
 
     def test_exfil_tools_withhold_values_and_refusals_across_real_stdio(self):
         (self.workspace / "-config.json").write_text(json.dumps({"credential": SECRET}), encoding="utf-8")

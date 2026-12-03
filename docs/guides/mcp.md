@@ -745,12 +745,19 @@ retain their receipts. A repeated execute never resumes a claimed task.
 Inspect task/transaction/source evidence before reviewing remaining targets
 in a new proposal; do not infer rollback from a missing response.
 
-For a `PARTIAL` handoff, read the task summary, then use `view: "details"` to
-identify individual targets. Preview a confirmed recovery transaction before
-restoring it. To check a known unconfirmed directory such as `build`, call
-`cleanup_discover` with `{"scopes":["build"]}`. If the directory is visible,
-report “The cleanup receipt for `build` is unconfirmed. A read-only check shows
-the directory is still present.” [Discovery scope examples](#cleanup-observations-unreleased)
+For a `PARTIAL` or `UNKNOWN` handoff, read the task summary, then use
+`view: "details"` to identify individual targets and keep `unconfirmed` roots
+distinct from `not_dispatched` roots. Preview a confirmed recovery transaction
+before restoring it. For an unconfirmed root, leave its historical outcome
+unknown and describe any missing transaction ID as absent from the task receipt
+rather than claiming no transaction occurred. To check a known directory such
+as `build`, call `cleanup_discover` with `{"scopes":["build"]}` (or omit
+`scopes` for the workspace root). If the directory is visible, report the
+recorded receipt state and current visibility separately—for example, “The
+task receipt marks `build` as `unconfirmed`, so its historical outcome remains
+unknown. The receipt records no transaction ID for `build`. A read-only check
+shows the directory is present at inspection time.”
+[Discovery scope examples](#cleanup-observations-unreleased)
 
 Existing calls retain a 120-second adapter deadline; cleanup_execute has a
 300-second outer deadline to allow two bounded safe_delete groups plus
