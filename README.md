@@ -7,7 +7,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm stable"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.3.4.md"><img src="https://img.shields.io/badge/notes-0.3.4-5B6B7A" alt="0.3.4 notes"></a>
+  <a href="docs/releases/release-notes-0.3.5.md"><img src="https://img.shields.io/badge/notes-0.3.5-5B6B7A" alt="0.3.5 notes"></a>
 </p>
 
 <p align="center">
@@ -44,10 +44,10 @@ Core and adapters form shared infrastructure across all three modules. After an 
 
 Core requires **Python 3.9+** and **Git** (examples assume a POSIX shell). The optional local MCP server requires **Python 3.10+** and its separately installed [pinned MCP SDK](docs/guides/mcp.md).
 
-Install the current **`0.3.4`** release into a stable, user-owned prefix:
+Install the current **`0.3.5`** release into a stable, user-owned prefix:
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.4
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.5
 ```
 
 Your package root is `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard` (keep the `@mokuyoaxis/` scope). You can also run directly from a Git checkout:
@@ -57,13 +57,14 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-Verify exact publication details on [GitHub Releases (`0.3.4`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.4) or [npm (`0.3.4`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.4). See [Getting started](docs/guides/getting-started.md) for offline tarball installation, upgrades, and full dependency/platform details (including Node 22 for the optional DSH read prototype, Python 3.11+ for TOML `safe_view` and Kimi TOML helpers, POSIX descriptors for `agent-guard-exfil-export` / `safe_read`, and Linux xattr support for `agent-guard-config-edit`).
+Verify exact publication details on [GitHub Releases (`0.3.5`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.5) or [npm (`0.3.5`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.5). See [Getting started](docs/guides/getting-started.md) for offline tarball installation, upgrades, and full dependency/platform details (including Node 22 for the optional DSH read prototype, Python 3.11+ for TOML `safe_view` and Kimi TOML helpers, POSIX descriptors for `agent-guard-exfil-export` / `safe_read`, and Linux xattr support for `agent-guard-config-edit`).
 
 <details>
-<summary>Release history & alternate channels (0.2.4 – 0.3.4)</summary>
+<summary>Release history & alternate channels (0.2.4 – 0.3.5)</summary>
 
 | Release | Key additions |
 |---|---|
+| **[0.3.5](docs/releases/release-notes-0.3.5.md)** | Fixes `agent-guard-config-edit` onboarding port examples (`--type number`) and adds the verified minimal `.agent-guard/config-edit-policy.json` snippet in `skills/exfil-guard/SKILL.md`; clarifies MCP `cleanup_discover` root vs. subdirectory `scopes` and tightens `cleanup_task_status` `PARTIAL`/`UNKNOWN` handoff wording (`unconfirmed` vs. `not_dispatched`, unknown historical outcomes, receipt-scoped missing transaction IDs, present-at-inspection visibility) with SDK-free and real-stdio description regressions |
 | **[0.3.4](docs/releases/release-notes-0.3.4.md)** | L0 `lifecycle-calibration` expanded to 13 pairs / 26 checks (`selective_restore_storage`, `safe_read`; 11 supported pairs on Windows); read-only `doctor workspace` `.claude/settings.local.json` check (`checks.claude_local_settings`); shared binary/link-safe `manifest_coverage` failing closed across `restore list`, `preview`, MCP `transactions` (`partial: true`), and `restore` execution; Cleanup target-role refusals, recovery handoff guide, Cursor CLI `2026.11.22-e9042b2` stdio MCP evidence, and 11.28 README emblem retirement |
 | **[0.3.3](docs/releases/release-notes-0.3.3.md)** | Exfil-guard bounded redacted reads (`agent-guard-safe-read` & 15th default / 16th Codex MCP tool `safe_read`) and allowlisted operator config editor (`agent-guard-config-edit` for JSON/single-line `.env`, 17 npm CLI bins, 7 `exfil-guard` Skill entrypoints); Delete-guard on-demand quarantine storage measurement (`status --view overview --measure-storage`, Top-10 verified transactions) and multi-receipt reconciled selective restore (`restore --path` / MCP `paths`); cross-platform `doctor workspace` `config_edit_policy` check; Nov 28 Anniversary Special Edition README emblem |
 | **[0.3.2](docs/releases/release-notes-0.3.2.md)** | Exfil-guard TOML safe view, opt-in audit, 3 MCP tools, local Git hooks, 8 modern credential rules, `agent-guard-exfil-export`, opt-in Bash checks; Delete-guard `protect`/`regenerable` policy CLI with whole-tree secret-store guards, read-only `restore.py preview` & MCP `restore_preview` (14 default / 15 Codex), inline-script deletion blocks, Windows PowerShell handoff; L0 paired `lifecycle-calibration`, read-only `agent-guard-doctor workspace` with Unicode carrier-smuggling checks |
@@ -188,7 +189,7 @@ For ongoing configuration health, `doctor.py workspace` checks local deletion an
 | [Threat model](docs/design/threat-model.md) | Trust assumptions, attack vectors, and security-boundary upgrade paths |
 | [Compatibility](docs/design/compatibility.md) | Adapter contracts, interface guarantees, and release rules |
 | [Blue-team research](docs/research/README.md) | Defensive methods, sanitized studies, and calibration baseline |
-| [0.3.4 release notes](docs/releases/release-notes-0.3.4.md) · [0.3.3 notes](docs/releases/release-notes-0.3.3.md) | Release summaries, upgrade impacts, and verification scope |
+| [0.3.5 release notes](docs/releases/release-notes-0.3.5.md) · [0.3.4 notes](docs/releases/release-notes-0.3.4.md) | Release summaries, upgrade impacts, and verification scope |
 
 ## Contributing
 

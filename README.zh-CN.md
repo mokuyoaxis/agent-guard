@@ -7,7 +7,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm 稳定版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.3.4.md"><img src="https://img.shields.io/badge/notes-0.3.4-5B6B7A" alt="0.3.4 说明"></a>
+  <a href="docs/releases/release-notes-0.3.5.md"><img src="https://img.shields.io/badge/notes-0.3.5-5B6B7A" alt="0.3.5 说明"></a>
 </p>
 
 <p align="center">
@@ -43,10 +43,10 @@ Core 与适配器构成上述模块的共享底座。若事故已经发生，可
 
 Core 需要 **Python 3.9+** 与 **Git**（示例默认使用 POSIX Shell）。可选本地 MCP 适配器需要 **Python 3.10+** 及单独安装的[固定版本 MCP SDK](docs/guides/mcp.md)。
 
-将当前稳定版 **`0.3.4`** 安装到长期保留的用户目录：
+将当前稳定版 **`0.3.5`** 安装到长期保留的用户目录：
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.4
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.5
 ```
 
 安装后的包根目录为 `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard`（请保留 `@mokuyoaxis/` 作用域）。也可以直接使用源码仓库：
@@ -56,13 +56,14 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-具体发行资产可在 [GitHub Release (`0.3.4`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.4) 与 [npm (`0.3.4`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.4) 查看。离线 tarball 安装、版本升级及扩展运行要求（如可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
+具体发行资产可在 [GitHub Release (`0.3.5`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.5) 与 [npm (`0.3.5`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.5) 查看。离线 tarball 安装、版本升级及扩展运行要求（如可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
 
 <details>
-<summary>版本演进与可选通道（0.2.4 – 0.3.4）</summary>
+<summary>版本演进与可选通道（0.2.4 – 0.3.5）</summary>
 
 | 版本 | 核心变更 |
 |---|---|
+| **[0.3.5](docs/releases/release-notes-0.3.5.md)** | 修正 `skills/exfil-guard/SKILL.md` 中 `agent-guard-config-edit` 端口示例为 `--type number` 并补齐经复验的最小 `.agent-guard/config-edit-policy.json` 配置；明确 MCP `cleanup_discover` 根目录与子目录 `scopes` 用法并收紧 `cleanup_task_status` 在 `PARTIAL`／`UNKNOWN` 交接中的表述契约（区分 `unconfirmed` 与 `not_dispatched`、历史结果未知、回执范围缺失事务号、检查时目录可见），补充无 SDK 与真实 stdio 工具描述回归 |
 | **[0.3.4](docs/releases/release-notes-0.3.4.md)** | L0 `lifecycle-calibration` 扩充至 13 对／26 项（`selective_restore_storage`、`safe_read`；Windows 适用 11 对）；只读 `doctor workspace` 新增 `.claude/settings.local.json` 检查（`checks.claude_local_settings`）；二进制与链接安全的 `manifest_coverage` 贯通 `restore list`、`preview`、MCP `transactions`（`partial: true`）与直接 `restore` 执行 fail-closed；Cleanup 目标角色报错对齐、恢复交接指南、Cursor CLI `2026.11.22-e9042b2` stdio MCP 证据与双语 README 11.28 徽标收口 |
 | **[0.3.3](docs/releases/release-notes-0.3.3.md)** | Exfil-guard 脱敏分页只读入口（`agent-guard-safe-read` 及默认第 15／Codex 第 16 项 MCP 工具 `safe_read`）与操作者白名单标量配置编辑 CLI（`agent-guard-config-edit`，覆盖 JSON 与单行 `.env`，17 项 npm CLI 入口、7 项 `exfil-guard` Skill 入口）；Delete-guard 按需隔离区空间计量（`status --view overview --measure-storage` 含已验 Top-10 排行）与跨历史回执归并的选择性恢复（`restore --path` / MCP `paths`）；跨平台 `doctor workspace` 新增 `config_edit_policy` 核验；双语 README 收录 11.28 纪念日特别版徽标 |
 | **[0.3.2](docs/releases/release-notes-0.3.2.md)** | Exfil-guard TOML 安全视图、可选外发审计、3 项 MCP 工具、本地 Git Hook、八类现代凭据、`agent-guard-exfil-export` 与 opt-in Bash 预检；Delete-guard `protect`/`regenerable` 策略 CLI 与整树敏感源守卫、只读 `restore.py preview` 及 MCP `restore_preview`（14 默认／15 Codex）、内联脚本删除拦截、Windows PowerShell 交接格式化；L0 成对 `lifecycle-calibration`、只读 `agent-guard-doctor workspace`（含隐形 Unicode 载体走私检测） |
@@ -186,7 +187,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 | [威胁模型](docs/design/threat-model.md) | 同权限假设、攻击面与向内核隔离演进的路径 |
 | [兼容契约](docs/design/compatibility.md) | 适配器接口约定与版本兼容边界 |
 | [蓝队研究](docs/research/README.md) | 防守实验方法、去敏报告与零模型校准基线 |
-| [0.3.4 发布说明](docs/releases/release-notes-0.3.4.md) · [0.3.3 说明](docs/releases/release-notes-0.3.3.md) | 版本功能汇总、升级影响与验收范围 |
+| [0.3.5 发布说明](docs/releases/release-notes-0.3.5.md) · [0.3.4 说明](docs/releases/release-notes-0.3.4.md) | 版本功能汇总、升级影响与验收范围 |
 
 ## 参与贡献
 
