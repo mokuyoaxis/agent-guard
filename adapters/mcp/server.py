@@ -185,7 +185,16 @@ TOOL_DEFINITIONS = {
         "required": ["saved_plan_id"], "read_only": False, "destructive": False,
     },
     "cleanup_task_status": {
-        "description": "Read a task's last durable receipts: default summary; view=details returns bounded per-root rows; view=full returns the complete public receipt. Optional detail filters never change execution targets. No source scan, lock creation, debit or retry. ok=true means readable, not completed; RUNNING is not process liveness. can_execute is not source/budget readiness. Unconfirmed and not_dispatched are distinct. Pages may change while running; tokens/raw session identity are never returned. Inspect evidence before new work.",
+        "description": (
+            "Read a task's last durable receipts: default summary; view=details returns bounded per-root rows; "
+            "view=full returns the complete public receipt. Optional detail filters never change execution targets. "
+            "No source scan, lock creation, debit or retry. ok=true means readable, not completed; "
+            "RUNNING is not process liveness. can_execute is not source/budget readiness. "
+            "Keep unconfirmed and not_dispatched distinct. "
+            "For an unconfirmed root, report its historical outcome as unknown. "
+            "Describe a missing transaction ID as absent from the task receipt and a visible path as present at inspection time. "
+            "Pages may change while running; tokens/raw session identity are never returned. Inspect evidence before new work."
+        ),
         "properties": {"task_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                        "view": {"type": "string", "enum": ["summary", "details", "full"], "default": "summary"},
                        "state": {"type": "string", "enum": ["confirmed", "unconfirmed", "not_dispatched"], "description": "Details only; not_dispatched is separate from dispatched but unconfirmed."},
