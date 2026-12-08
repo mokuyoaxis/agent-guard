@@ -2,13 +2,13 @@
 
 <a id="current-unreleased-scope"></a>
 
-The section below describes unreleased defense-hardening changes sitting ahead of
-**[0.3.5](release-notes-0.3.5.md)** on `main` (not yet published as a versioned
-release). Before registry installation, verify the exact published
-[GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.5)
-and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.5).
+No unreleased feature changes sit ahead of **[0.3.6](release-notes-0.3.6.md)** yet.
+The next section ships in **[0.3.6](release-notes-0.3.6.md)** (absent from
+published `0.3.5`). Before registry installation, verify the exact
+[GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.6)
+and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.6).
 
-## Unreleased defense hardening (ahead of 0.3.5)
+## Defense hardening (0.3.6)
 
 - **Delete-guard classification, wrapper coverage, and prefilter parity:**
   Unifies `git push` force/delete recognition across clustered short options
@@ -22,17 +22,22 @@ and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.5)
   both Core and DSH/Claude/Kimi prefilters while keeping `items.remove(1)` and
   standalone `--help`/`--version` queries quiet; and extends supported POSIX
   wrappers with `timeout`, `ionice`, and `setsid` (`busybox` remains outside
-  the declared wrapper list).
+  the declared wrapper list). A trailing incomplete escape fails closed.
   [Delete-guard policy](../../skills/delete-guard/references/policy.md)
 - **Exfil-guard environment dumps, dotenv templates, and truncated PEM keys:**
   Recognizes whole-environment dump variants (`printenv -0`/`--null`/`--`,
   `env -0`/`--null`/`--`, `command` and absolute-path forms) while keeping
   named `printenv VAR`, `--help`, and `env VAR=val cmd` quiet; aligns the four
   documented dotenv templates (`.env.example`, `.env.sample`, `.env.template`,
-  `.env.dist`) across all channels while keeping `.env`, `.env.local`, and
-  extra-suffix variants protected; and detects truncated PEM private-key blocks
-  with a header plus ≥24-character Base64 body without false positives on
-  single-line header documentation or echoing key material in logs/audits.
+  `.env.dist`) across all channels, deciding the exemption from the complete
+  quote- and escape-aware filename so `.env`, `.env.local`, and suffixed
+  non-template names stay protected consistently with `safe_read`, export scans,
+  and Delete-guard path checks; detects truncated PEM private-key blocks with a
+  header plus ≥24-character Base64 body and redacts the entire contiguous body
+  without false positives on single-line header documentation or echoing key
+  material in logs/audits. `check_span` uses fixed public reasons for secret
+  sources. The documentation clarifies that `[paths] ignore` skips all scanning
+  for the exempted file.
   Online Unicode enforcement remains a separate follow-up item outside this
   change. Agent Guard provides an operational guardrail at inspected entry
   points, not OS-level isolation.
