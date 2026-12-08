@@ -291,6 +291,17 @@ host-side file: read from the workspace root, not settable per call. If a
 scan hits something you believe is benign, report it - do not weaken the
 rule, and do not route around the guard.
 
+The four documented dotenv templates (`.env.example`, `.env.sample`,
+`.env.template`, `.env.dist`) go through regular content scanning across all
+channels rather than secret-store refusal. Bare `.env` mentions remain
+`BLOCK_SECRET_SOURCE_DUMP` by default on `file-write`. Prefer referring to a
+template filename in documentation when possible; adding a file under
+`[paths] ignore` in `.agent-guard/exfil-allow.toml` is a reviewed operator
+decision that skips **all** scanning for that entire file (including any real
+credentials added to it, and causes the Git `pre-commit` hook to skip reading
+its staged contents), while leaving read-time protection on real `.env` files
+intact.
+
 Since 0.2.5-rc1, both configuration filenames use the same limited section/key grammar;
 `.agent-guardignore` is not a gitignore file. The first readable UTF-8 file
 wins, including an empty or malformed preferred file. Inspect the checker's

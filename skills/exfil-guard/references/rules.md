@@ -61,7 +61,7 @@ neither `--mode` nor `--path`.
 
 | # | Condition | Decision | Code |
 |---|---|---|---|
-| 1 | payload reads a secret store (`.env`, `*.pem`, `id_rsa*`, `kubeconfig`, `printenv`, `env \| …`) | BLOCK | `BLOCK_SECRET_SOURCE_DUMP` |
+| 1 | payload reads a secret store (`.env`, `.env.local`, `*.pem`, `id_rsa*`, `kubeconfig`, or whole-environment expansion such as `printenv`/`env` incl. `-0`/`--null`/`--`/`command`/absolute paths, `export -p`, `set`); only exact complete filenames matching the four documented dotenv templates (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) go through normal content scanning across all channels | BLOCK | `BLOCK_SECRET_SOURCE_DUMP` |
 | 2 | match is a placeholder / already-redacted marker | ALLOW | `ALLOW_SECRET_PLACEHOLDER` |
 | 3 | path is workspace-relative (and not the root itself) | ALLOW | `ALLOW_PATH_IN_WORKSPACE` |
 | 4 | channel unknown or payload over the scan cap / scanner error | BLOCK | `BLOCK_OUTPUT_UNSCANNABLE` |
@@ -88,7 +88,7 @@ loosens a BLOCK.
 | `secret/stripe-key` | `sk_live_`/`rk_live_` (never `sk_test_`) | prefix + live mode |
 | `secret/pypi-token` | `pypi-` + 85+ base64url body characters, without a fixed maximum | documented vendor scanner shape |
 | `secret/jwt` | three base64url segments; header decodes to JSON with a nonempty ASCII string `alg` | **structural**, not just `a.b.c` |
-| `secret/private-key-block` | `-----BEGIN [X ]*PRIVATE KEY-----` … `-----END …` | delimiters; whole block withheld |
+| `secret/private-key-block` | `-----BEGIN [X ]*PRIVATE KEY-----` … `-----END …`, or a truncated block with a private-key header plus a ≥24-char Base64 first body line (withholding all contiguous body lines and any partial `END` line; single-line header prose stays quiet) | delimiters or header + Base64 body; whole contiguous block withheld |
 | `secret/connection-password` | nonempty password between the first userinfo colon and final `@` in a `scheme://` authority | URI credential context; only password withheld |
 | `secret/npm-token` | `npm_` and 36 ASCII alphanumeric characters | fixed vendor format |
 | `secret/google-api-key` | `AIza` and 35 base64url characters | Google Cloud, Gemini and Firebase key shape |

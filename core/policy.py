@@ -436,17 +436,13 @@ MAX_REGENERABLE_TREE_DEPTH = 128
 
 def _is_secret_store_path(rel: str) -> bool:
     """True when any segment names a secret-store file that must never be auto-deleted."""
-    normalized = rel.replace("\\", "/")
-    for part in normalized.split("/"):
-        if not part or part in (".", ".."):
-            continue
-        lower = part.lower()
-        if part in redaction.SECRET_STORE_NAMES or lower in redaction.SECRET_STORE_NAMES:
+    for part in rel.split("/"):
+        if part and part not in (".", "..") and redaction.secret_store_name(part):
             return True
-        if any(lower.endswith(suffix) for suffix in redaction.SECRET_STORE_SUFFIXES):
-            return True
-        if redaction.SECRET_STORE_ENV_RE.fullmatch(part) and lower not in redaction.ENV_TEMPLATE_NAMES:
-            return True
+    if "\\" in rel:
+        for part in rel.replace("\\", "/").split("/"):
+            if part and part not in (".", "..") and redaction.secret_store_name(part):
+                return True
     return False
 
 

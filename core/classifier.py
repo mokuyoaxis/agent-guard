@@ -46,7 +46,7 @@ FS_DELETE_CMDS = {"rm", "rmdir", "unlink", "shred"}
 WINDOWS_DELETE_CMDS = {"del", "erase", "rd", "rmdir", "ri"}
 SHELL_PREFIXES = {
     "sudo", "env", "nice", "nohup", "command", "time", "stdbuf",
-    "xargs", "exec",
+    "xargs", "exec", "timeout", "ionice", "setsid",
 }
 INTERPRETER_CMDS = {"sh", "bash", "zsh", "ksh", "eval", "source", "."}
 SEPARATORS = {";", "&", "&&", "|", "||", "\n"}
@@ -119,13 +119,20 @@ _INLINE_EXEC_SUBPROCESS_RE = re.compile(
 )
 _PYTHON_CMD_RE = re.compile(r"python(?:3(?:\.[0-9]+)?)?\Z")
 
+_INLINE_PREFILTER_EXTRA = (
+    r"|\bfrom\s+os\s+import\b"
+    r"|\bimport\s+os\s+as\b"
+    r"|\b(?:rmSync|unlinkSync|rmdirSync)\b"
+    r"|\b(?:require\s*\(\s*['\"](?:node:)?fs(?:/promises)?['\"]\s*\)|from\s+['\"](?:node:)?fs(?:/promises)?['\"])"
+)
+
 # Single-source keyword prefilter: harness adapters use it to skip
 # non-destructive traffic at regex cost before invoking check.py.
 DESTRUCTIVE_PREFILTER_RE = re.compile(
     r"\b(rm|rmdir|unlink|shred)\b"
     r"|\bfind\b[^\n|;&]*-delete\b"
     r"|\bgit\b[^\n|;&]*\b(clean|reset|restore|checkout|push)\b"
-    r"|" + _INLINE_DELETE_API_PATTERN)
+    r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA)
 
 # Windows-native prefilter vocabulary. The POSIX regex above never matches
 # `ri build -r -fo`/`rd /s /q build`, so a Windows-native harness would hand
@@ -136,7 +143,7 @@ DESTRUCTIVE_PREFILTER_RE_WINDOWS = re.compile(
     r"\b(rm|ri|rd|rmdir|del|erase|remove-item)\b"
     r"|-\s?(recurse|force|whatif|literalpath)\b"
     r"|\bgit\b[^\n|;&]*\b(clean|reset|restore|checkout|push)\b"
-    r"|" + _INLINE_DELETE_API_PATTERN,
+    r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA,
     re.IGNORECASE)
 
 
@@ -425,6 +432,153 @@ def classify_paths(
 # ----------------------------------------------------------- shell parsing
 
 
+_BRACE_RANGE_INNER_RE = re.compile(
+    r"^(?:-?\d+\.\.-?\d+|[A-Za-z]\.\.[A-Za-z])(?:\.\.-?\d+)?\Z"
+)
+_BRACE_HAZARD_VERBS = (
+    FS_DELETE_CMDS | WINDOWS_DELETE_CMDS | {"find", "git"}
+    | INTERPRETER_CMDS | SHELL_PREFIXES
+)
+
+
+@dataclass(frozen=True)
+class _PosixToken:
+    """One POSIX shell token retaining per-character quote provenance."""
+
+    value: str
+    is_separator: bool = False
+    unquoted_braces: Tuple[str, ...] = ()
+    leading_unquoted: bool = False
+    trailing_unquoted: bool = False
+
+
+def _extract_unquoted_braces(chars: List[str], unquoted: List[bool]) -> Tuple[str, ...]:
+    """Return active Bash brace-expansion slices within a single POSIX token.
+
+    Quoted braces (`'file{1,2}.txt'`, `file\\{1,2\\}.txt`) are literal text.
+    Unquoted `{`, `,` / `..`, `}` expand even when inner items are quoted
+    (`{'src','tests'}`). Single-item `{a}` and `{}` are not brace expansions.
+    """
+    stack: List[int] = []
+    hits: List[str] = []
+    for idx, ch in enumerate(chars):
+        if not unquoted[idx]:
+            continue
+        if ch == "{":
+            stack.append(idx)
+        elif ch == "}" and stack:
+            start = stack.pop()
+            inner_chars = chars[start + 1:idx]
+            inner_unquoted = unquoted[start + 1:idx]
+            depth = 0
+            has_top_comma = False
+            for c, uq in zip(inner_chars, inner_unquoted):
+                if uq and c == "{":
+                    depth += 1
+                elif uq and c == "}":
+                    depth = max(0, depth - 1)
+                elif uq and depth == 0 and c == ",":
+                    has_top_comma = True
+                    break
+            if has_top_comma:
+                hits.append("".join(chars[start:idx + 1]))
+            elif inner_chars and all(inner_unquoted) and _BRACE_RANGE_INNER_RE.fullmatch(
+                "".join(inner_chars)
+            ):
+                hits.append("".join(chars[start:idx + 1]))
+    return tuple(hits)
+
+
+def _expand_head_brace_candidates(token: _PosixToken, limit: int = 64) -> List[str]:
+    """Bounded comma-expansion of a command-head token containing unquoted braces."""
+    if not token.unquoted_braces:
+        return [token.value]
+    results = [token.value]
+    for _ in range(4):
+        next_results: List[str] = []
+        changed = False
+        for item in results:
+            match = re.search(r"\{([^{}\s]*,[^{}\s]*)\}", item)
+            if not match:
+                next_results.append(item)
+                continue
+            changed = True
+            prefix, suffix = item[:match.start()], item[match.end():]
+            for alt in match.group(1).split(","):
+                next_results.append(prefix + alt + suffix)
+                if len(next_results) >= limit:
+                    return next_results
+        results = next_results
+        if not changed:
+            break
+    return results
+
+
+def _split_segments_tokens(tokens: List[_PosixToken]) -> List[List[_PosixToken]]:
+    segments: List[List[_PosixToken]] = [[]]
+    for tok in tokens:
+        if tok.is_separator and tok.value in SEPARATORS:
+            segments.append([])
+        else:
+            segments[-1].append(tok)
+    out: List[List[_PosixToken]] = []
+    for seg in segments:
+        # Subshell/grouping delimiters attach to adjacent words (`(rm -rf x)`).
+        # Bash group opener `{` requires whitespace (`{ cmd; }`), so only strip
+        # a bare unquoted `{` token; never strip `{` from `{rm,echo}` or `}`
+        # from brace-expansion tokens like `{src,tests}`.
+        while seg:
+            first = seg[0]
+            if first.value == "{" and first.leading_unquoted:
+                seg.pop(0)
+                continue
+            if first.value.startswith("(") and first.leading_unquoted:
+                rest_val = first.value[1:]
+                if not rest_val:
+                    seg.pop(0)
+                else:
+                    seg[0] = _PosixToken(
+                        rest_val,
+                        unquoted_braces=first.unquoted_braces,
+                        leading_unquoted=first.leading_unquoted,
+                        trailing_unquoted=first.trailing_unquoted,
+                    )
+                continue
+            break
+        while seg:
+            last = seg[-1]
+            if not last.trailing_unquoted:
+                break
+            if last.value.endswith(")"):
+                rest_val = last.value[:-1]
+                if not rest_val:
+                    seg.pop()
+                else:
+                    seg[-1] = _PosixToken(
+                        rest_val,
+                        unquoted_braces=last.unquoted_braces,
+                        leading_unquoted=last.leading_unquoted,
+                        trailing_unquoted=last.trailing_unquoted,
+                    )
+                continue
+            if last.value.endswith("}") and "{" not in last.value[:-1]:
+                rest_val = last.value[:-1]
+                if not rest_val:
+                    seg.pop()
+                else:
+                    seg[-1] = _PosixToken(
+                        rest_val,
+                        unquoted_braces=last.unquoted_braces,
+                        leading_unquoted=last.leading_unquoted,
+                        trailing_unquoted=last.trailing_unquoted,
+                    )
+                continue
+            break
+        if seg:
+            out.append(seg)
+    return out
+
+
 def _split_segments(tokens: List[str]) -> List[List[str]]:
     segments: List[List[str]] = [[]]
     for tok in tokens:
@@ -434,14 +588,16 @@ def _split_segments(tokens: List[str]) -> List[List[str]]:
             segments[-1].append(tok)
     out: List[List[str]] = []
     for seg in segments:
-        # Subshell/grouping parens attach to adjacent words under shlex
-        # ((rm -rf x) tokenizes as ['(rm', '-rf', 'x)']); strip them from
-        # segment edges so the dispatcher sees the real command head.
-        while seg and seg[0][:1] in ("(", "{"):
-            seg[0] = seg[0][1:]
-            if not seg[0]:
+        while seg and (seg[0] == "{" or seg[0][:1] == "("):
+            if seg[0] == "{":
                 seg.pop(0)
+            else:
+                seg[0] = seg[0][1:]
+                if not seg[0]:
+                    seg.pop(0)
         while seg and seg[-1][-1:] in (")", "}"):
+            if seg[-1][-1:] == "}" and "{" in seg[-1][:-1]:
+                break
             seg[-1] = seg[-1][:-1]
             if not seg[-1]:
                 seg.pop()
@@ -619,6 +775,41 @@ def _unwrap_shell_prefixes(segment: List[str]
                              "--max-lines", "--max-args", "--max-procs",
                              "--max-chars"),
                 stop_options=("--help", "--show-limits", "--version"))
+        elif head == "timeout":
+            seg, uncertain, stop_execution = _consume_prefix_options(
+                seg,
+                {"-v", "--verbose", "--preserve-status", "--foreground"},
+                {"-k", "--kill-after", "-s", "--signal"},
+                attached=("-k", "-s"),
+                long_equals=("--kill-after", "--signal"),
+                stop_options=("--help", "--version"),
+            )
+            if not uncertain and not stop_execution:
+                if not seg:
+                    uncertain = True
+                else:
+                    duration = seg.pop(0)
+                    # A lone shell-expanded duration (e.g. `timeout "$VAR"`)
+                    # could supply both duration and command after expansion.
+                    if not seg and _has_indeterminacy(duration):
+                        uncertain = True
+        elif head == "ionice":
+            seg, uncertain, stop_execution = _consume_prefix_options(
+                seg,
+                {"-t", "--ignore"},
+                {"-c", "--class", "-n", "--classdata", "-p", "--pid",
+                 "-P", "--pgid", "-u", "--uid"},
+                attached=("-c", "-n", "-p", "-P", "-u"),
+                long_equals=("--class", "--classdata", "--pid", "--pgid", "--uid"),
+                stop_options=("-h", "--help", "-V", "--version"),
+            )
+        elif head == "setsid":
+            seg, uncertain, stop_execution = _consume_prefix_options(
+                seg,
+                {"-c", "--ctty", "-f", "--fork", "-w", "--wait"},
+                set(),
+                stop_options=("-h", "--help", "-V", "--version"),
+            )
         else:  # exec
             seg, uncertain, stop_execution = _consume_prefix_options(
                 seg, {"-c", "-l"}, {"-a"}, attached=("-a",))
@@ -652,10 +843,21 @@ def _scan_targets(spec: OpSpec) -> None:
             spec.note(f"target '{target}' contains variable/substitution")
 
 
-def _parse_fs_delete(head: str, segment: List[str], from_xargs: bool) -> OpSpec:
+def _parse_fs_delete(
+    head: str,
+    segment: List[str],
+    from_xargs: bool,
+    braced_indices: Optional[set] = None,
+) -> OpSpec:
     spec = OpSpec(op=head, kind=KIND_FS_DELETE)
+    # Only allow standalone help/version queries with no target operands and no
+    # stdin-fed targets; `rm -rf build --help` stays conservative (under
+    # POSIXLY_CORRECT=1 GNU rm treats trailing --help as a filename).
+    if not from_xargs and len(segment) == 2 and segment[1] in ("--help", "--version"):
+        spec.dry_run = True
+        return spec
     after_dd = False
-    for tok in segment[1:]:
+    for idx, tok in enumerate(segment[1:], start=1):
         if not after_dd and tok == "--":
             after_dd = True
             continue
@@ -687,6 +889,9 @@ def _parse_fs_delete(head: str, segment: List[str], from_xargs: bool) -> OpSpec:
                         spec.note(f"unknown flag -{ch}")
             continue
         spec.targets.append(tok)
+        if braced_indices and idx in braced_indices:
+            spec.undeterminable = True
+            spec.note("target uses unquoted brace expansion")
     if from_xargs:
         spec.undeterminable = True
         spec.note("target list arrives via stdin (xargs)")
@@ -751,6 +956,10 @@ def _normalize_windows_separators(cmd: str) -> str:
     return cmd.replace("\\", "/")
 
 
+_FIND_DELETE_ACTIONS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_FIND_HAZARD_TOOLS = FS_DELETE_CMDS | INTERPRETER_CMDS | {"xargs"}
+
+
 def _parse_find(segment: List[str]) -> OpSpec:
     rest = segment[1:]
     spec = OpSpec(op="find", kind=KIND_OTHER, targets=rest[:1])
@@ -761,13 +970,28 @@ def _parse_find(segment: List[str]) -> OpSpec:
             spec.undeterminable = True
             spec.note("find -delete: matched set depends on predicates")
             break
-        if tok in ("-exec", "-execdir"):
-            nxt = rest[i + 1] if i + 1 < len(rest) else ""
-            if _basename(nxt) in {"rm", "sh", "bash", "xargs"}:
+        if tok in _FIND_DELETE_ACTIONS:
+            sub: List[str] = []
+            for elem in rest[i + 1:]:
+                if elem in (";", "+"):
+                    break
+                sub.append(elem)
+            if not sub:
+                continue
+            inner, _, prefix_uncertain = _unwrap_shell_prefixes(sub)
+            nested_head = _basename(inner[0]).lower() if inner else ""
+            opaque = " ".join(sub)
+            hazardous = (
+                nested_head in _FIND_HAZARD_TOOLS
+                or (prefix_uncertain and bool(DESTRUCTIVE_PREFILTER_RE.search(opaque)))
+                or (bool(inner) and _inline_script_spec(inner) is not None)
+            )
+            if hazardous:
+                label = nested_head or _basename(sub[0])
                 spec.kind = KIND_FS_DELETE
                 spec.recursive = True
                 spec.undeterminable = True
-                spec.note("find -exec rm: matched set depends on predicates")
+                spec.note(f"find {tok} {label}: matched set depends on predicates")
                 break
     return spec
 
@@ -944,16 +1168,38 @@ def _parse_git(segment: List[str]) -> OpSpec:
 
     if sub == "push":
         destructive: List[str] = []
-        for tok in rest:
-            if not tok.startswith("-"):
+        after_dd = False
+        value_opts = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            if not after_dd and tok == "--":
+                after_dd = True
+                idx += 1
+                continue
+            if not after_dd and tok in value_opts:
+                idx += 2
+                continue
+            if after_dd or not tok.startswith("-"):
                 if tok.startswith(":"):
                     destructive.append(f"ref-deletion {tok}")
-                elif tok.startswith("+"):
+                elif tok.startswith("+") and len(tok) > 1:
                     destructive.append(f"force-refspec {tok}")
-            elif tok in ("--force", "-f", "--mirror", "--delete", "-d"):
-                destructive.append(tok)
-            elif tok.startswith("--force-with-lease"):
-                destructive.append("--force-with-lease")
+            elif tok in ("--force", "--mirror", "--delete") or \
+                    tok.startswith("--force-with-lease"):
+                destructive.append(tok.split("=", 1)[0])
+            elif tok.startswith("-") and not tok.startswith("--"):
+                # Short option clusters like -uf / -fu / -ff / -du carry the
+                # same -f/-d force/delete semantics. Stop at `-o` because its
+                # attached argument (`-ofoo`) is a push-option value, not flags.
+                for ch in tok[1:]:
+                    if ch == "o":
+                        break
+                    if ch == "f":
+                        destructive.append("-f")
+                    elif ch == "d":
+                        destructive.append("-d")
+            idx += 1
         if destructive:
             spec.kind = KIND_GIT_PUSH_FORCE
             spec.force = True
@@ -1130,18 +1376,111 @@ _WINDOWS_COMMAND_RE = re.compile(
     r"(?:del|erase|rd|ri)\b", re.IGNORECASE)
 
 
+def _posix_lex(cmd: str) -> List[_PosixToken]:
+    """Quote-aware POSIX word lexer preserving unquoted separators and braces.
+
+    Matches POSIX single/double quoting and backslash escaping, raising
+    ValueError on unterminated quotes (fail-closed) while retaining per-token
+    quote provenance so unquoted brace expansions are detected per segment
+    without tainting quoted literal filenames or sibling command segments.
+    """
+    tokens: List[_PosixToken] = []
+    n = len(cmd)
+    i = 0
+    ws = " \t\r"
+    while i < n:
+        ch = cmd[i]
+        if ch in ws:
+            i += 1
+            continue
+        if ch in ";\n":
+            tokens.append(_PosixToken(ch, is_separator=True,
+                                      leading_unquoted=True, trailing_unquoted=True))
+            i += 1
+            continue
+        if ch in "&|":
+            if i + 1 < n and cmd[i + 1] == ch:
+                tokens.append(_PosixToken(ch + ch, is_separator=True,
+                                          leading_unquoted=True, trailing_unquoted=True))
+                i += 2
+            else:
+                tokens.append(_PosixToken(ch, is_separator=True,
+                                          leading_unquoted=True, trailing_unquoted=True))
+                i += 1
+            continue
+        chars: List[str] = []
+        unquoted: List[bool] = []
+        while i < n:
+            c = cmd[i]
+            if c in ws or c in ";&|\n":
+                break
+            if c == "'":
+                i += 1
+                closed = False
+                while i < n:
+                    if cmd[i] == "'":
+                        i += 1
+                        closed = True
+                        break
+                    chars.append(cmd[i])
+                    unquoted.append(False)
+                    i += 1
+                if not closed:
+                    raise ValueError("No closing quotation")
+                continue
+            if c == '"':
+                i += 1
+                closed = False
+                while i < n:
+                    if cmd[i] == "\\":
+                        if i + 1 < n and cmd[i + 1] in ('"', "\\"):
+                            chars.append(cmd[i + 1])
+                            unquoted.append(False)
+                            i += 2
+                            continue
+                        chars.append("\\")
+                        unquoted.append(False)
+                        i += 1
+                        continue
+                    if cmd[i] == '"':
+                        i += 1
+                        closed = True
+                        break
+                    chars.append(cmd[i])
+                    unquoted.append(False)
+                    i += 1
+                if not closed:
+                    raise ValueError("No closing quotation")
+                continue
+            if c == "\\":
+                if i + 1 < n:
+                    chars.append(cmd[i + 1])
+                    unquoted.append(False)
+                    i += 2
+                else:
+                    raise ValueError("No escaped character")
+                continue
+            chars.append(c)
+            unquoted.append(True)
+            i += 1
+        tokens.append(_PosixToken(
+            value="".join(chars),
+            is_separator=False,
+            unquoted_braces=_extract_unquoted_braces(chars, unquoted),
+            leading_unquoted=bool(unquoted and unquoted[0]),
+            trailing_unquoted=bool(unquoted and unquoted[-1]),
+        ))
+    return tokens
+
+
 def _posix_tokens(cmd: str) -> List[str]:
     """Preserve unquoted command separators, including attached ones.
 
     `shlex.split` treats newlines as whitespace and `x;rm` as one word,
-    although Bash executes a second command. Punctuation-aware shlex keeps
+    although Bash executes a second command. Punctuation-aware lexing keeps
     quoted punctuation in filenames while exposing actual operators.
     """
-    lexer = shlex.shlex(cmd, posix=True, punctuation_chars=";&|\n")
-    lexer.whitespace_split = True
-    lexer.whitespace = " \t\r"
-    lexer.commenters = ""
-    return list(lexer)
+    return [tok.value for tok in _posix_lex(cmd)]
 
 
 _INLINE_EVAL_RE = re.compile(r"\b(?:eval|exec)\s*\(")
@@ -1258,7 +1597,102 @@ def _script_interpreter_kind(token: str) -> Optional[str]:
     return None
 
 
-def _inline_script_smell(code: str) -> bool:
+_PERL_BARE_UNLINK_RE = re.compile(
+    r"(?<![\w.])unlink(?:\s*\(|\s+(?:['\"$@%]|q[qwx]?\W))"
+)
+_NODE_DESTRUCTURED_FS_RE = re.compile(
+    r"\{([^}]*)\}\s*=\s*require\s*\(\s*['\"](?:node:)?fs(?:/promises)?['\"]\s*\)(?:\s*\.\s*promises)?",
+    re.DOTALL,
+)
+_NODE_ESM_FS_RE = re.compile(
+    r"\bimport\s+\{([^}]*)\}\s+from\s+['\"](?:node:)?fs(?:/promises)?['\"]",
+    re.DOTALL,
+)
+_NODE_FS_DELETE_NAMES = frozenset({
+    "rm", "rmSync", "unlink", "unlinkSync", "rmdir", "rmdirSync",
+})
+
+
+def _from_import_bindings(code: str, module: str) -> List[Tuple[str, str]]:
+    """Return (local_name, source_name) pairs from `from module import ...`."""
+    bindings: List[Tuple[str, str]] = []
+    pattern = re.compile(
+        r"\bfrom\s+" + re.escape(module) + r"\s+import\s*(?:\(([^)]*)\)|([^#\n;]*))",
+        re.DOTALL,
+    )
+    for match in pattern.finditer(code):
+        raw = match.group(1) if match.group(1) is not None else match.group(2)
+        for part in raw.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if " as " in part:
+                src, alias = [piece.strip() for piece in part.split(" as ", 1)]
+            else:
+                src = part.split()[0]
+                alias = src
+            if re.fullmatch(r"[A-Za-z_]\w*", src) and re.fullmatch(r"[A-Za-z_]\w*", alias):
+                bindings.append((alias, src))
+    return bindings
+
+
+def _python_imported_delete(code: str, masked: str) -> bool:
+    """Catch `from os import remove; remove(...)` and `import os as o; o.remove`."""
+    delete_names = {"remove", "unlink", "rmdir", "removedirs"}
+    for alias, src in _from_import_bindings(code, "os"):
+        if src not in delete_names:
+            continue
+        if re.search(r"(?<![\w.])" + re.escape(alias) + r"\s*\(", masked):
+            return True
+    for match in re.finditer(r"(?:\bimport\s+[^#\n;]*?\b|,\s*)os\s+as\s+([A-Za-z_]\w*)", code):
+        alias = match.group(1)
+        if re.search(
+            r"\b" + re.escape(alias) + r"\.(?:remove|unlink|rmdir|removedirs)\s*\(",
+            masked,
+        ):
+            return True
+    return False
+
+
+def _node_imported_fs_delete(code: str, masked: str) -> bool:
+    """Catch CommonJS destructured and ESM imported fs deletion calls."""
+    bindings: List[Tuple[str, str]] = []
+    for match in _NODE_DESTRUCTURED_FS_RE.finditer(code):
+        for part in match.group(1).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if ":" in part:
+                src, alias = [piece.strip() for piece in part.split(":", 1)]
+                alias = alias.split("=", 1)[0].strip()
+            else:
+                src = part.split("=", 1)[0].strip()
+                alias = src
+            if re.fullmatch(r"[A-Za-z_$][\w$]*", src) and re.fullmatch(r"[A-Za-z_$][\w$]*", alias):
+                bindings.append((alias, src))
+    for match in _NODE_ESM_FS_RE.finditer(code):
+        for part in match.group(1).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if " as " in part:
+                src, alias = [piece.strip() for piece in part.split(" as ", 1)]
+            else:
+                src = part
+                alias = src
+            if re.fullmatch(r"[A-Za-z_$][\w$]*", src) and re.fullmatch(r"[A-Za-z_$][\w$]*", alias):
+                bindings.append((alias, src))
+    for alias, src in bindings:
+        if src in _NODE_FS_DELETE_NAMES:
+            if re.search(r"(?<![\w.$])" + re.escape(alias) + r"\s*\(", masked):
+                return True
+    if re.search(r"""require\s*\(\s*['"](?:node:)?fs(?:/promises)?['"]\s*\)""", code):
+        if re.search(r"(?<![\w.$])(?:rmSync|unlinkSync|rmdirSync)\s*\(", masked):
+            return True
+    return False
+
+
+def _inline_script_smell(code: str, kind: Optional[str] = None) -> bool:
     if not code:
         return False
     masked = _mask_code_strings(code)
@@ -1268,6 +1702,12 @@ def _inline_script_smell(code: str) -> bool:
             _INLINE_SCRIPT_DELETE_RE.search(code) or DESTRUCTIVE_SMELL_RE.search(code)):
         return True
     if _INLINE_EXEC_SUBPROCESS_RE.search(masked) and DESTRUCTIVE_SMELL_RE.search(code):
+        return True
+    if kind in (None, "python") and _python_imported_delete(code, masked):
+        return True
+    if kind in (None, "node") and _node_imported_fs_delete(code, masked):
+        return True
+    if kind in (None, "eval_e") and _PERL_BARE_UNLINK_RE.search(masked):
         return True
     return False
 
@@ -1448,7 +1888,7 @@ def _piped_inline_script_spec(tokens: List[str]) -> Optional[OpSpec]:
             continue
         up_head = _portable_command_name(up[0], casefold=True)
         payload = " ".join(up[1:]) if up_head in ("echo", "printf") else " ".join(up)
-        if _inline_script_smell(payload):
+        if _inline_script_smell(payload, kind=kind):
             return _unknown_op("inline script with destructive file-deletion API arrives via stdin")
     return None
 
@@ -1460,7 +1900,7 @@ def _inline_script_spec(segment: List[str]) -> Optional[OpSpec]:
     if kind is None:
         return None
     payload = _inline_script_payload(kind, segment[1:])
-    if payload is None or not _inline_script_smell(payload):
+    if payload is None or not _inline_script_smell(payload, kind=kind):
         return None
     head = _portable_command_name(segment[0], casefold=True)
     spec = OpSpec(op=head, kind=KIND_UNKNOWN, undeterminable=True,
@@ -1506,7 +1946,9 @@ def _heredoc_interpreter_specs(cmd: str) -> List[OpSpec]:
             spec = OpSpec(op=head, kind=KIND_UNKNOWN, undeterminable=True)
             spec.note("heredoc shell execution with destructive smell")
             specs.append(spec)
-        elif _script_interpreter_kind(words[0]) is not None and _inline_script_smell(body):
+        elif _script_interpreter_kind(words[0]) is not None and _inline_script_smell(
+            body, kind=_script_interpreter_kind(words[0])
+        ):
             spec = OpSpec(op=head, kind=KIND_UNKNOWN, undeterminable=True)
             spec.note("heredoc inline script with destructive file-deletion API; "
                       "use safe_delete or Cleanup Copilot instead")
@@ -1527,11 +1969,12 @@ def _classify_posix(cmd: str) -> Tuple[List[OpSpec], Optional[str]]:
             return [_parse_error_spec(reason)], reason
         text = _normalize_windows_separators(text)
     try:
-        tokens = _posix_tokens(text)
+        lex_tokens = _posix_lex(text)
     except ValueError as exc:
         return [_parse_error_spec(str(exc))], str(exc)
-    if not tokens:
+    if not lex_tokens:
         return [], None
+    tokens = [tok.value for tok in lex_tokens]
 
     # The lexer deliberately does not execute nested shell programs. A
     # destructive command hidden in substitution, or piped as program text
@@ -1555,9 +1998,10 @@ def _classify_posix(cmd: str) -> Tuple[List[OpSpec], Optional[str]]:
         spec.segment_index = index
         specs.append(spec)
 
-    raw_segments = _split_segments(tokens)
+    raw_token_segments = _split_segments_tokens(lex_tokens)
+    raw_segments = [[t.value for t in seg_toks] for seg_toks in raw_token_segments]
     command_segments: List[List[str]] = [[] for _ in raw_segments]
-    for index, segment in enumerate(raw_segments):
+    for index, (segment, seg_tokens) in enumerate(zip(raw_segments, raw_token_segments)):
         seg, from_xargs, prefix_uncertain = _unwrap_shell_prefixes(segment)
         if prefix_uncertain:
             opaque = " ".join(segment)
@@ -1568,8 +2012,22 @@ def _classify_posix(cmd: str) -> Tuple[List[OpSpec], Optional[str]]:
             continue
         if not seg:
             continue
+        # Preserve per-token brace provenance aligned to the unwrapped tail of
+        # this segment only (never leaking across sibling segments or quotes).
+        offset = len(segment) - len(seg)
+        cmd_tokens = seg_tokens[offset:]
+        braced_indices = {
+            pos for pos, tok in enumerate(cmd_tokens) if tok.unquoted_braces
+        }
         command_segments[index] = seg
         head = _basename(seg[0])
+
+        if cmd_tokens and cmd_tokens[0].unquoted_braces:
+            candidates = _expand_head_brace_candidates(cmd_tokens[0])
+            if any(_basename(cand).lower() in _BRACE_HAZARD_VERBS for cand in candidates):
+                emit(_unknown_op(
+                    "unquoted brace expansion can select a destructive command"), index)
+                continue
 
         if head == "cd":
             cd_positions.append(index)
@@ -1591,9 +2049,13 @@ def _classify_posix(cmd: str) -> Tuple[List[OpSpec], Optional[str]]:
             continue
 
         if head in FS_DELETE_CMDS:
-            emit(_parse_fs_delete(head, seg, from_xargs), index)
+            emit(_parse_fs_delete(head, seg, from_xargs, braced_indices=braced_indices), index)
         elif head in WINDOWS_DELETE_CMDS:
-            emit(_parse_windows_delete(head, seg), index)
+            spec = _parse_windows_delete(head, seg)
+            if any(pos in braced_indices for pos in range(1, len(seg))):
+                spec.undeterminable = True
+                spec.note("target uses unquoted brace expansion")
+            emit(spec, index)
         elif head == "find":
             emit(_parse_find(seg), index)
         elif head == "git":
@@ -1601,6 +2063,11 @@ def _classify_posix(cmd: str) -> Tuple[List[OpSpec], Optional[str]]:
             if spec.kind == KIND_GIT_RESET_HARD and len(seg) != len(segment):
                 spec.undeterminable = True
                 spec.note("hard reset wrappers may change its Git context")
+            if spec.kind != KIND_OTHER and any(
+                pos in braced_indices for pos in range(1, len(seg))
+            ):
+                spec.undeterminable = True
+                spec.note("target uses unquoted brace expansion")
             emit(spec, index)
         # anything else: kind OTHER, intentionally ignored by policy
 

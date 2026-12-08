@@ -215,12 +215,18 @@ const INLINE_DELETE_API_PATTERN =
   "|\\bFile\\.(?:delete|unlink)\\b" +
   "|\\brmtree\\b";
 
+const INLINE_PREFILTER_EXTRA =
+  "|\\bfrom\\s+os\\s+import\\b" +
+  "|\\bimport\\s+os\\s+as\\b" +
+  "|\\b(?:rmSync|unlinkSync|rmdirSync)\\b" +
+  "|\\b(?:require\\s*\\(\\s*['\"](?:node:)?fs(?:/promises)?['\"]\\s*\\)|from\\s+['\"](?:node:)?fs(?:/promises)?['\"])";
+
 // Aligned with core/classifier.py vocabulary (V1: Linux/macOS).
 const DESTRUCTIVE_RE = new RegExp(
   "\\b(rm|rmdir|unlink|shred)\\b" +
     "|\\bfind\\b[^\\n|;&]*-delete\\b" +
     "|\\bgit\\b[^\\n|;&]*\\b(clean|reset|restore|checkout|push)\\b" +
-    "|" + INLINE_DELETE_API_PATTERN
+    "|" + INLINE_DELETE_API_PATTERN + INLINE_PREFILTER_EXTRA
 );
 
 // Windows-native vocabulary (cmd / PowerShell). Screen both vocabularies
@@ -230,7 +236,7 @@ const DESTRUCTIVE_RE_WINDOWS = new RegExp(
   "\\b(rm|ri|rd|rmdir|del|erase|remove-item)\\b" +
     "|-\\s?(recurse|force|whatif|literalpath)\\b" +
     "|\\bgit\\b[^\\n|;&]*\\b(clean|reset|restore|checkout|push)\\b" +
-    "|" + INLINE_DELETE_API_PATTERN,
+    "|" + INLINE_DELETE_API_PATTERN + INLINE_PREFILTER_EXTRA,
   "i"
 );
 

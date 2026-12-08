@@ -113,8 +113,8 @@ the published 0.2.4 artifact retains its original housekeeping order.
 
 | # | Condition | Verdict code | Effect |
 |---|---|---|---|
-| 1 | dry run / no targets | `ALLOW_NOOP` | proceed unchanged |
-| 2 | unresolvable targets: shell vars, command substitution, unbalanced quotes, `bash -c` with destructive smell, `find -delete`, `find -exec rm`, stdin-fed (`xargs`) | `BLOCK_UNDETERMINABLE_EFFECT` | refuse - allowing it would forfeit the core guarantee |
+| 1 | dry run / no targets / standalone `--help` or `--version` on supported delete verbs | `ALLOW_NOOP` | proceed unchanged |
+| 2 | unresolvable targets: shell vars, command substitution, unquoted brace expansions (per-segment; quoted literal filenames stay concrete), unbalanced quotes, `bash -c` with destructive smell, `find -delete`, `find -exec`/`-execdir`/`-ok`/`-okdir` with supported delete verbs or shells, stdin-fed (`xargs`), or inline interpreter deletion calls (incl. imported aliases/destructuring and bare Perl `unlink`) | `BLOCK_UNDETERMINABLE_EFFECT` | refuse - allowing it would forfeit the core guarantee |
 | 2a | SHAPE F1: destructive op preceded by `cd` in the same command line, target in-workspace and resolvable | `ASK` (`COMPOUND_CWD_DELETE`) | single-execution authorization; splitting the command avoids the prompt. A shape rule describes *compensation* difficulty, never effect scope: if the target set also trips rule 2, 4, 5 or 6, that BLOCK wins (`tests/test_incident_regression.py`) |
 | 2b | SHAPE F2: file-creation op (`touch/mkdir/cp/mv/install/ln/tee`, `>`/`>>`) precedes a target-dependent destructive op in the same line | `ASK` (`COMPOUND_CREATE_DELETE`) | single-execution authorization; force-push is refused separately. Hard reset in a compound line is effect-uncertain and BLOCKED before shape rules |
 | 2c | target *is* a filesystem root (`/`, `/home`, `/usr`, `/etc`, `/var`, `/tmp`, `/opt`, `/boot`, `$HOME`, ...) | `BLOCK_PROTECTED_ANCESTOR` | refuse. Matched exactly, so paths *under* these roots keep the ordinary codes; enforced by identity rather than workspace geometry, so it holds even when the workspace is `/` |
@@ -126,7 +126,7 @@ the published 0.2.4 artifact retains its original housekeeping order.
 | 6 | any glob target | `BLOCK_WILDCARD` | refuse; use safe_delete which enumerates |
 | 7 | RESTRICTED mode, git/remote destructive op | `BLOCK_RESTRICTED_MODE` | refuse |
 | 8 | RESTRICTED mode, fs delete | narrow files only -> `RELOCATE_NARROW`, else `BLOCK_RESTRICTED_MODE` | refuse or quarantine |
-| 9 | force/mirror/ref-deletion push | `BLOCK_FORCE_PUSH` | refuse |
+| 9 | force/mirror/ref-deletion push (including clustered short flags such as `-uf`/`-fu`/`-du`) | `BLOCK_FORCE_PUSH` | refuse |
 | 10 | `git clean` dry run | `ALLOW_NOOP` | proceed |
 | 11 | supported `git clean -f...` | `RELOCATE_VIA_CLEAN_ENUMERATE` | enumerate via `clean -n`, decode every Git-quoted path, relocate every match, proceed only on full coverage |
 | 11a | `git clean -ff`, interactive `-i`, or exclude `-e` | `BLOCK_UNDETERMINABLE_EFFECT` | refuse; nested-repository and interactive/exclusion semantics are not safely mirrored |
@@ -325,9 +325,11 @@ model tool.
 
 ## Known limitations (V1)
 
-- Command-level interception covers the recognized vocabulary; arbitrary
-  scripts that delete internally are invisible to `check.py` (see
-  `docs/design/threat-model.md`).
+- Command-level interception covers the recognized vocabulary and supported
+  POSIX command wrappers (`sudo`, `env`, `nice`, `nohup`, `command`, `time`,
+  `stdbuf`, `xargs`, `exec`, `timeout`, `ionice`, `setsid`; `busybox` remains
+  outside the declared wrapper list); arbitrary scripts that delete internally
+  are invisible to `check.py` (see `docs/design/threat-model.md`).
 - `git stash create` captures tracked modifications only. `reset --hard`
   can delete untracked and ignored content that obstructs its target tree.
   `check.py` checks file/directory/ancestor collisions and refuses them;

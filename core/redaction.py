@@ -65,6 +65,7 @@ RULE_PERPLEXITY_KEY = "secret/perplexity-key"
 RULE_HTTP_BASIC_AUTH = "secret/http-basic-auth"
 # A value-free reference to a secret source (env var name / secret store).
 RULE_SECRET_SOURCE = "secret/source-reference"
+_SECRET_STORE_REFERENCE_REASON = "secret store reference"
 
 RULE_HOST_ABSOLUTE_PATH = "path/host-absolute"
 RULE_WORKSPACE_PATH = "path/workspace-relative"
@@ -273,6 +274,16 @@ _PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?"
     r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----",
     re.DOTALL)
+# Trigger on a private-key header + >=24-char Base64 first line, then consume
+# every contiguous Base64 body line (including short final lines down to 1 char)
+# plus any partial END trailer so sanitization leaves no trailing key residue.
+_PRIVATE_KEY_TRUNCATED_RE = re.compile(
+    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[ \t]*\r?\n"
+    r"(?:(?:Proc-Type|DEK-Info):[^\r\n]*\r?\n)*"
+    r"(?:[ \t]*\r?\n)?"
+    r"[ \t]*[A-Za-z0-9+/=]{24,}"
+    r"(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/=]+(?=[ \t]*(?:\r?\n|$|[\"'}\]]|\.{3})))*"
+    r"(?:[ \t]*\r?\n[ \t]*-----END [^\r\n]*)?")
 # URI userinfo is an explicit credential context (RFC 3986 section 3.2.1).
 # Work on original coordinates instead of urlsplit: URL parsers normalize
 # input and cannot provide exact offsets for a serialized JSON payload.
@@ -353,14 +364,556 @@ SECRET_STORE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".tfvars",
 SECRET_STORE_ENV_RE = re.compile(r"(?<![\w.@])\.env(?:\.[A-Za-z0-9_-]+)*"
                                  r"(?![\w-])")
 ENV_TEMPLATE_NAMES = frozenset({".env.example", ".env.sample", ".env.template", ".env.dist"})
+_ASSIGN_OR_FLAG_PREFIX_RE = re.compile(
+    r"^(?:[A-Za-z_][A-Za-z0-9_]*|--?[A-Za-z0-9][A-Za-z0-9_.-]*)=(.*)$",
+    re.DOTALL,
+)
+_BASH_WORD_SEP = frozenset(" \t\r\n;&|<>()")
+_BASH_SUBSHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+_BASH_INLINE_INTERPRETERS = {
+    "python": frozenset({"-c"}),
+    "python3": frozenset({"-c"}),
+    "node": frozenset({"-e", "--eval", "-p", "--print"}),
+    "ruby": frozenset({"-e"}),
+    "perl": frozenset({"-e", "-E"}),
+}
+_TEXT_LEFT_DELIMS = frozenset(
+    " \t\r\n/\\'\"`([{<=:,;&|!?，。；：、（）【】《》「」『』"
+)
+_TEXT_RIGHT_HARD_DELIMS = frozenset(" \t\r\n/'\"`，。；：、（）【】《》「」『』")
+_TEXT_PROSE_TRAILERS = frozenset(".,;:!?")
+_BRACKET_PAIRS = {")": "(", "]": "[", "}": "{", ">": "<"}
+_NESTED_QUOTE_BEFORE = frozenset(" \t([{,:=+")
+_NESTED_QUOTE_AFTER = frozenset(" \t)]},;.")
+_PY_STR_PREFIXES = frozenset({"r", "b", "u", "f", "rb", "br", "rf", "fr"})
+_METHOD_CALL_RE = re.compile(r"^\.[A-Za-z_][A-Za-z0-9_]*\(")
+_HEX_PAIR_RE = re.compile(r"^[0-9A-Fa-f]{1,2}")
+
+
+def _is_dotenv_secret_store(name: str) -> bool:
+    """True when a complete basename is a dotenv secret store (matches `secret_store_name`)."""
+    lower = name.lower()
+    return lower not in ENV_TEMPLATE_NAMES and (
+        lower == ".env" or lower.startswith(".env.")
+    )
+
+
+def _dotenv_store_in_path(path_text: str) -> Optional[str]:
+    """Return the first dotenv secret-store basename in a complete path or word."""
+    candidate = path_text
+    assign = _ASSIGN_OR_FLAG_PREFIX_RE.match(candidate)
+    if assign:
+        candidate = assign.group(1)
+    if candidate.startswith("@"):
+        candidate = candidate[1:]
+    # Check POSIX `/` segments first so literal backslashes in POSIX filenames
+    # (such as a `.env.example` prefix followed by `\bak`) stay part of the
+    # complete basename rather than being truncated into a template prefix.
+    for seg in candidate.split("/"):
+        if _is_dotenv_secret_store(seg):
+            return seg
+    if "\\" in candidate:
+        for seg in candidate.split("\\"):
+            for part in seg.split("/"):
+                if _is_dotenv_secret_store(part):
+                    return part
+    return None
+
+
+def _decode_ansi_c_single_quote(text: str, i: int) -> Tuple[str, int]:
+    """Parse Bash `$'...'` starting at the opening quote index `i`."""
+    n = len(text)
+    i += 1
+    out: List[str] = []
+    simple = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f",
+              "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\",
+              "'": "'", '"': '"', "?": "?"}
+    while i < n:
+        ch = text[i]
+        if ch == "'":
+            return "".join(out), i + 1
+        if ch == "\\":
+            if i + 1 >= n:
+                raise ValueError("unclosed ANSI-C quote")
+            nxt = text[i + 1]
+            if nxt in simple:
+                out.append(simple[nxt])
+                i += 2
+            elif nxt == "x":
+                hx = _HEX_PAIR_RE.match(text[i + 2:i + 4])
+                if hx:
+                    out.append(chr(int(hx.group(0), 16)))
+                    i += 2 + len(hx.group(0))
+                else:
+                    out.append("\\x")
+                    i += 2
+            else:
+                out.append("\\")
+                out.append(nxt)
+                i += 2
+            continue
+        out.append(ch)
+        i += 1
+    raise ValueError("unclosed ANSI-C quote")
+
+
+def _consume_attached_cmdsub(text: str, i: int) -> Tuple[str, int]:
+    """Consume an attached `$(...)` inside a Bash word, returning `(raw, next_idx)`."""
+    n = len(text)
+    start = i
+    i += 2
+    depth = 1
+    while i < n and depth > 0:
+        ch = text[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                raise ValueError("unclosed command substitution")
+            i += 2
+        elif ch == "'":
+            close = text.find("'", i + 1)
+            if close < 0:
+                raise ValueError("unclosed single quote")
+            i = close + 1
+        elif ch == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                if text[i] == "\\":
+                    i += 2
+                else:
+                    i += 1
+            if i >= n:
+                raise ValueError("unclosed double quote")
+            i += 1
+        elif ch == "(":
+            depth += 1
+            i += 1
+        elif ch == ")":
+            depth -= 1
+            i += 1
+        else:
+            i += 1
+    if depth != 0:
+        raise ValueError("unclosed command substitution")
+    return text[start:i], i
+
+
+def _lex_bash_words(text: str) -> List[Tuple[str, int, int]]:
+    """Tokenize a POSIX shell command into `(word_value, raw_start, raw_end)` spans.
+
+    Respects single quotes, double quotes, `$'...'` / `$"..."`, backslash
+    escapes, quote concatenation within a single argument, and attached
+    command substitutions so complete argument basenames are reconstructed
+    before template checks. Raises ValueError on unclosed quotes or trailing
+    bare backslashes so callers fail closed.
+    """
+    words: List[Tuple[str, int, int]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        if ch in _BASH_WORD_SEP or ch in ("#", "`"):
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            i += 2
+            continue
+        start = i
+        buf: List[str] = []
+        while i < n:
+            ch = text[i]
+            if ch in _BASH_WORD_SEP:
+                break
+            if ch == "`":
+                bt_start = i
+                i += 1
+                while i < n and text[i] != "`":
+                    if text[i] == "\\":
+                        if i + 1 >= n:
+                            raise ValueError("unclosed backtick")
+                        i += 2
+                    else:
+                        i += 1
+                if i >= n:
+                    raise ValueError("unclosed backtick")
+                i += 1
+                buf.append(text[bt_start:i])
+                continue
+            if ch == "$" and i + 1 < n:
+                nxt = text[i + 1]
+                if nxt == "(":
+                    sub, i = _consume_attached_cmdsub(text, i)
+                    buf.append(sub)
+                    continue
+                if nxt == "'":
+                    decoded, i = _decode_ansi_c_single_quote(text, i + 1)
+                    buf.append(decoded)
+                    continue
+                if nxt == '"':
+                    i += 1
+                    continue
+            if ch == "'":
+                close = text.find("'", i + 1)
+                if close < 0:
+                    raise ValueError("unclosed single quote")
+                buf.append(text[i + 1:close])
+                i = close + 1
+                continue
+            if ch == '"':
+                i += 1
+                while True:
+                    if i >= n:
+                        raise ValueError("unclosed double quote")
+                    c2 = text[i]
+                    if c2 == '"':
+                        i += 1
+                        break
+                    if c2 == "\\":
+                        if i + 1 >= n:
+                            raise ValueError("unclosed double quote")
+                        nxt = text[i + 1]
+                        if nxt == "\n":
+                            i += 2
+                        elif nxt in ('"', "\\", "$", "`"):
+                            buf.append(nxt)
+                            i += 2
+                        else:
+                            buf.append("\\")
+                            buf.append(nxt)
+                            i += 2
+                    else:
+                        buf.append(c2)
+                        i += 1
+                continue
+            if ch == "\\":
+                if i + 1 >= n:
+                    raise ValueError("No escaped character")
+                if text[i + 1] == "\n":
+                    i += 2
+                    continue
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            buf.append(ch)
+            i += 1
+        words.append(("".join(buf), start, i))
+    return words
+
+
+def _is_apostrophe(line: str, idx: int) -> bool:
+    """True when `'` at `idx` in prose/code is a contraction/possessive apostrophe."""
+    if idx <= 0 or not line[idx - 1].isalnum():
+        return False
+    # Allow standalone Python string prefixes (`r'...'`, `fr'...'`, etc.).
+    for width in (1, 2):
+        start = idx - width
+        if start >= 0 and line[start:idx].lower() in _PY_STR_PREFIXES:
+            if start == 0 or not (line[start - 1].isalnum() or line[start - 1] == "_"):
+                return False
+    return True
+
+
+def _unescape_quoted_literal(inner: str, quote: str) -> str:
+    """Decode standard quote/backslash escapes without dropping Windows backslashes."""
+    if "\\" not in inner:
+        return inner
+    out: List[str] = []
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = inner[i + 1]
+            if nxt == "\\" or nxt == quote or (quote == '"' and nxt == "'"):
+                out.append(nxt)
+                i += 2
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _split_line_quotes(line: str) -> List[Tuple[str, Optional[str], int, int, bool]]:
+    """Split a single line into alternating unquoted and quoted segments.
+
+    Returns tuples of `(segment_text, quote_char_or_None, start, end, closed)`.
+    For quoted segments, `segment_text` is the raw inner text and `(start, end)`
+    covers the outer quotes (`line[start:end]`).
+    """
+    parts: List[Tuple[str, Optional[str], int, int, bool]] = []
+    n = len(line)
+    i = 0
+    plain_start = 0
+    while i < n:
+        ch = line[i]
+        if ch in ('"', "`") or (ch == "'" and not _is_apostrophe(line, i)):
+            if i > plain_start:
+                parts.append((line[plain_start:i], None, plain_start, i, True))
+            q = ch
+            q_start = i
+            i += 1
+            while i < n:
+                cur = line[i]
+                if cur == "\\" and i + 1 < n and (q in ('"', "'") or line[i + 1] == "`"):
+                    i += 2
+                    continue
+                if cur == q:
+                    parts.append((line[q_start + 1:i], q, q_start, i + 1, True))
+                    i += 1
+                    plain_start = i
+                    break
+                i += 1
+            else:
+                parts.append((line[q_start + 1:n], q, q_start, n, False))
+                plain_start = n
+                break
+        else:
+            i += 1
+    if plain_start < n:
+        parts.append((line[plain_start:n], None, plain_start, n, True))
+    return parts
+
+
+def _has_unclosed_opener(prefix: str, opener: str, closer: str) -> bool:
+    depth = 0
+    for ch in prefix:
+        if ch == opener:
+            depth += 1
+        elif ch == closer and depth > 0:
+            depth -= 1
+    return depth > 0
+
+
+def _scan_unquoted_dotenv(
+    seg: str,
+    seg_offset: int,
+    *,
+    trailing_quote_adjacent: bool = False,
+) -> Optional[Tuple[str, int, int, str]]:
+    """Extract complete unquoted dotenv tokens in prose/code before template checks."""
+    n = len(seg)
+    for match in SECRET_STORE_ENV_RE.finditer(seg):
+        tok_start = match.start()
+        while tok_start > 0 and seg[tok_start - 1] not in _TEXT_LEFT_DELIMS:
+            tok_start -= 1
+        tok_end = match.end()
+        while tok_end < n:
+            ch = seg[tok_end]
+            if ch == "\\" and tok_end + 1 < n:
+                tok_end += 2
+                continue
+            if ch in _TEXT_RIGHT_HARD_DELIMS:
+                break
+            # Stop at a closing bracket that closes an opener before `tok_start`
+            # (e.g., `See (.env.example)` or `[.env.example](url)`), while
+            # keeping suffixes such as `.env.example(1)` / `.env.example[1]`.
+            if ch in _BRACKET_PAIRS and _has_unclosed_opener(
+                seg[:tok_start], _BRACKET_PAIRS[ch], ch
+            ) and not _has_unclosed_opener(
+                seg[tok_start:tok_end], _BRACKET_PAIRS[ch], ch
+            ):
+                break
+            tok_end += 1
+        # If an unquoted `.env...` token touches a quote directly with no
+        # separator (shell/string quote concatenation such as `.env.example".local"`),
+        # never exempt it as a clean template.
+        if trailing_quote_adjacent and tok_end == n:
+            raw = seg[tok_start:tok_end]
+            return raw, seg_offset + tok_start, seg_offset + tok_end, _SECRET_STORE_REFERENCE_REASON
+        # Trim only a single trailing prose punctuation mark at the end of the
+        # token (never double dots `..`, `=`, or mid-token punctuation).
+        trimmed_end = tok_end
+        if (trimmed_end > match.end()
+                and seg[trimmed_end - 1] in _TEXT_PROSE_TRAILERS):
+            ch = seg[trimmed_end - 1]
+            if ch != "." or (trimmed_end - 2 < match.start() or seg[trimmed_end - 2] != "."):
+                trimmed_end -= 1
+        # If a closing bracket immediately preceded the trimmed punctuation and
+        # matches an opener before `tok_start`, trim that bracket too.
+        while (trimmed_end > match.end()
+               and seg[trimmed_end - 1] in _BRACKET_PAIRS
+               and _has_unclosed_opener(seg[:tok_start], _BRACKET_PAIRS[seg[trimmed_end - 1]], seg[trimmed_end - 1])
+               and not _has_unclosed_opener(seg[tok_start:trimmed_end - 1], _BRACKET_PAIRS[seg[trimmed_end - 1]], seg[trimmed_end - 1])):
+            trimmed_end -= 1
+        full_name = seg[tok_start:trimmed_end]
+        if full_name.lower() in ENV_TEMPLATE_NAMES:
+            continue
+        return (
+            full_name,
+            seg_offset + tok_start,
+            seg_offset + trimmed_end,
+            _SECRET_STORE_REFERENCE_REASON,
+        )
+    return None
+
+
+def _quoted_literal_has_attached_suffix(line: str, q_end: int) -> bool:
+    """True when a closed quoted literal is directly concatenated with another token/quote."""
+    if q_end >= len(line):
+        return False
+    nxt = line[q_end]
+    if nxt in ('"', "'", "`", "\\", "~", "+", "@", "#", "$", "%", "*", "="):
+        return True
+    if nxt.isalnum() or nxt == "_":
+        return True
+    if nxt == ".":
+        # Allow sentence-ending period (`Copy ".env.example".`) or method calls
+        # (`".env.example".lower()`), while catching shell concat `".env.example".local`.
+        if q_end + 1 < len(line) and (line[q_end + 1].isalnum() or line[q_end + 1] in ("_", ".")):
+            if not _METHOD_CALL_RE.match(line[q_end:]):
+                return True
+    return False
+
+
+def _scan_line_dotenv(
+    line: str,
+    line_offset: int,
+    *,
+    _depth: int = 0,
+) -> Optional[Tuple[str, int, int, str]]:
+    """Scan a single text line for dotenv secret stores with quote-aware filename extraction."""
+    if ".env" not in line.lower():
+        return None
+    segments = _split_line_quotes(line)
+    for idx, (seg_text, quote, start, end, closed) in enumerate(segments):
+        if quote is None:
+            next_is_quote = (idx + 1 < len(segments) and segments[idx + 1][1] is not None)
+            hit = _scan_unquoted_dotenv(
+                seg_text,
+                line_offset + start,
+                trailing_quote_adjacent=next_is_quote,
+            )
+            if hit is not None:
+                return hit
+            continue
+        if ".env" not in seg_text.lower():
+            continue
+        decoded = _unescape_quoted_literal(seg_text, quote)
+        if not closed:
+            # Unclosed quote on this line: if the quoted tail itself starts a
+            # dotenv path/filename (including a multiline filename split across
+            # lines), fail closed and never exempt as a template.
+            store = _dotenv_store_in_path(decoded)
+            if store is not None:
+                return store, line_offset + start, line_offset + end, _SECRET_STORE_REFERENCE_REASON
+            for candidate in (decoded, decoded.rsplit("/", 1)[-1], decoded.rsplit("\\", 1)[-1]):
+                if candidate.lower() in ENV_TEMPLATE_NAMES:
+                    return candidate, line_offset + start, line_offset + end, _SECRET_STORE_REFERENCE_REASON
+            hit = _scan_unquoted_dotenv(decoded, line_offset + start + 1)
+            if hit is not None:
+                return hit
+            continue
+        # If the quoted string embeds a delimited nested quoted literal that
+        # contains `.env` (e.g., `open('dir/.env.example (copy)').read()` or
+        # JSON `"cat \".env.example (copy)\""`) and does not itself begin with a
+        # dotenv name, evaluate the nested structure rather than splitting across
+        # inner quotes.
+        if _depth < 2 and not _is_dotenv_secret_store(decoded) and decoded.lower() not in ENV_TEMPLATE_NAMES:
+            nested_segs = _split_line_quotes(decoded)
+            has_delimited_nested_env = any(
+                nq is not None
+                and ".env" in ntext.lower()
+                and nstart > 0
+                and decoded[nstart - 1] in _NESTED_QUOTE_BEFORE
+                and (nend == len(decoded) or decoded[nend] in _NESTED_QUOTE_AFTER)
+                for ntext, nq, nstart, nend, _nclosed in nested_segs
+            )
+            if has_delimited_nested_env:
+                nested_hit = _scan_line_dotenv(decoded, 0, _depth=_depth + 1)
+                if nested_hit is not None:
+                    return nested_hit[0], line_offset + start, line_offset + end, nested_hit[3]
+                continue
+        store = _dotenv_store_in_path(decoded)
+        if store is not None:
+            return store, line_offset + start, line_offset + end, _SECRET_STORE_REFERENCE_REASON
+        # A closed template literal directly concatenated with another quote or
+        # filename suffix (e.g., `".env.example""_prod"`) is not an exact template.
+        if _quoted_literal_has_attached_suffix(line, end):
+            cand = decoded
+            assign = _ASSIGN_OR_FLAG_PREFIX_RE.match(cand)
+            if assign:
+                cand = assign.group(1)
+            tail = cand.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+            if tail.lower() in ENV_TEMPLATE_NAMES:
+                return tail, line_offset + start, line_offset + end, _SECRET_STORE_REFERENCE_REASON
+        # If the quoted string contains prose or multiple paths (for example,
+        # `"Read .env and dir/.env.example"`), inspect its inner unquoted tokens
+        # as well so an earlier real store is never hidden by a trailing template.
+        inner_hit = _scan_unquoted_dotenv(decoded, line_offset + start + 1)
+        if inner_hit is not None:
+            return inner_hit[0], line_offset + start, line_offset + end, inner_hit[3]
+    return None
+
+
+def _text_dotenv_source(text: str) -> Optional[Tuple[str, int, int, str]]:
+    """Find the first non-template dotenv secret-store reference in text/code/JSON."""
+    if ".env" not in text.lower():
+        return None
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        hit = _scan_line_dotenv(body, offset)
+        if hit is not None:
+            return hit
+        offset += len(line)
+    return None
+
+
+def _bash_dotenv_source(text: str, *, _depth: int = 0) -> Optional[Tuple[str, int, int, str]]:
+    """Find the first non-template dotenv secret-store reference in a Bash command."""
+    if ".env" not in text.lower() and not any(q in text for q in ('"', "'", "\\")):
+        return None
+    try:
+        words = _lex_bash_words(text)
+    except ValueError:
+        # Malformed quoting or trailing bare escape: never exempt a dotenv match.
+        match = SECRET_STORE_ENV_RE.search(text)
+        if match:
+            return match.group(0), match.start(), match.end(), _SECRET_STORE_REFERENCE_REASON
+        return None
+    pending_kind: Optional[str] = None
+    for idx, (word, raw_start, raw_end) in enumerate(words):
+        if pending_kind == "shell":
+            pending_kind = None
+            if _depth < 3:
+                nested = _bash_dotenv_source(word, _depth=_depth + 1)
+                if nested is not None:
+                    return nested[0], raw_start, raw_end, nested[3]
+                continue
+        elif pending_kind == "code":
+            pending_kind = None
+            nested = _text_dotenv_source(word)
+            if nested is not None:
+                return nested[0], raw_start, raw_end, nested[3]
+            continue
+        if idx > 0:
+            cmd_idx = idx - 1
+            while cmd_idx > 0 and words[cmd_idx][0].startswith("-"):
+                cmd_idx -= 1
+            prev_base = os.path.basename(words[cmd_idx][0]).lower()
+            if prev_base in _BASH_SUBSHELLS and word.startswith("-") and not word.startswith("--") and "c" in word[1:]:
+                pending_kind = "shell"
+                continue
+            if prev_base in _BASH_INLINE_INTERPRETERS and word in _BASH_INLINE_INTERPRETERS[prev_base]:
+                pending_kind = "code"
+                continue
+            if prev_base == "deno" and word == "eval":
+                pending_kind = "code"
+                continue
+        store = _dotenv_store_in_path(word)
+        if store is not None:
+            return store, raw_start, raw_end, _SECRET_STORE_REFERENCE_REASON
+        nested = _text_dotenv_source(word)
+        if nested is not None:
+            return nested[0], raw_start, raw_end, nested[3]
+    return None
 
 
 def secret_store_name(name: str) -> bool:
     """Classify a basename before reading an export candidate."""
-    name = name.lower()
-    return (name not in ENV_TEMPLATE_NAMES and
-            (name in SECRET_STORE_NAMES or name.endswith(SECRET_STORE_SUFFIXES)
-             or name.startswith(".env.")))
+    lower = name.lower()
+    return (lower not in ENV_TEMPLATE_NAMES and
+            (lower in SECRET_STORE_NAMES or lower.endswith(SECRET_STORE_SUFFIXES)
+             or lower.startswith(".env.")))
 # Whole-environment expansion: value-free detection (T2), ASK-only.
 # "Read the WHOLE environment": the *shape* of the command, not the word.
 # Design 2.4 item 4 - only the no-argument expansion forms are dumps:
@@ -375,14 +928,19 @@ def secret_store_name(name: str) -> bool:
 # is exactly that. Only the whole-environment expansion forms count
 # (design 2.4 item 4): `printenv FOO` and `env FOO=bar cmd` name what they
 # touch and are not dumps.
+_ENV_PREFIX = r"(?:(?:command|nohup|time|setsid)[ \t]+)?(?:/(?:[\w.+-]+/)+)?"
+_ENV_DUMP_FLAGS = r"(?:[ \t]+(?:-0|--null|--))*"
 _SHELL_AT_START = r"(?:^|[;&|]\s*|\$\s+)"
 ENV_DUMP_RE = re.compile(
-    _SHELL_AT_START + r"(?:env|printenv)\s*\|"
-    r"|" + _SHELL_AT_START + r"(?:env|printenv|export\s+-p|set)\s*$"
-    r"|(?<![\w.])cat\s+/proc/self/environ", re.MULTILINE)
+    _SHELL_AT_START + _ENV_PREFIX + r"(?:env|printenv)" + _ENV_DUMP_FLAGS + r"[ \t]*\|"
+    r"|" + _SHELL_AT_START + r"(?:" + _ENV_PREFIX + r"(?:env|printenv)" + _ENV_DUMP_FLAGS
+    + r"|export\s+-p|set)[ \t]*$"
+    r"|(?<![\w.])(?:/(?:[\w.+-]+/)+)?cat\s+/proc/self/environ", re.MULTILINE)
 _BASH_ENV_DUMP_RE = re.compile(
-    r"(?:^|[;&|()])[ \t]*(?:env|printenv|export[ \t]+-p|set)(?=[ \t]*(?:$|[;&|)<>]))"
-    r"|(?<![\w.])cat[ \t]+/proc/self/environ", re.MULTILINE)
+    r"(?:^|[;&|()])[ \t]*" + _ENV_PREFIX + r"(?:env|printenv)" + _ENV_DUMP_FLAGS
+    + r"(?=[ \t]*(?:$|[;&|)<>]))"
+    r"|(?:^|[;&|()])[ \t]*(?:export[ \t]+-p|set)(?=[ \t]*(?:$|[;&|)<>]))"
+    r"|(?<![\w.])(?:/(?:[\w.+-]+/)+)?cat[ \t]+/proc/self/environ", re.MULTILINE)
 
 
 def _b64url_json_has_alg(segment: str) -> bool:
@@ -434,9 +992,16 @@ def detect_secrets(text: str, channel: str = "") -> List[SpanSpec]:
             context=_note_context(text, start), channel=channel,
             notes=list(notes)))
 
+    full_pk_ranges: List[Tuple[int, int]] = []
     for match in _PRIVATE_KEY_RE.finditer(text):
+        full_pk_ranges.append(match.span())
         add(match, RULE_PRIVATE_KEY_BLOCK,
             ["whole block withheld; header/trailer identify it unambiguously"])
+    for match in _PRIVATE_KEY_TRUNCATED_RE.finditer(text):
+        start, end = match.span()
+        if not any(fs <= start and end <= fe for fs, fe in full_pk_ranges):
+            add(match, RULE_PRIVATE_KEY_BLOCK,
+                ["truncated private key block withheld; header + base64 body identified"])
     for match in _OPENAI_RE.finditer(text):
         add(match, RULE_OPENAI_KEY, ["vendor prefix + length + charset"])
     for match in _GITHUB_RE.finditer(text):
@@ -1027,10 +1592,8 @@ def _secret_bearing_name(name: str, *, explicit_environment: bool = False) -> bo
 def _secret_source_reference(text: str, *, bash=False, include_store_paths=True) -> Optional[Tuple[str, int, int, str]]:
     """(matched expression, start, end, reason) for a secret source, or None.
 
-    Value-free by construction: the match is an environment-variable *name*,
-    a whole-environment expansion, or a secret-store *file name*. Nothing
-    here resolves a value; that invariant is what keeps the guard's own
-    output from becoming the leak (design 2.4, "anti-loop rule").
+    The match is held in memory. The reason is used in public diagnostics
+    and must be independent of the matched content.
     """
     match = (_BASH_ENV_DUMP_RE if bash else ENV_DUMP_RE).search(text)
     if match:
@@ -1040,20 +1603,22 @@ def _secret_source_reference(text: str, *, bash=False, include_store_paths=True)
         return raw, match.start(), match.start() + len(raw), \
             "environment expansion"
     if include_store_paths:
-        for match in SECRET_STORE_ENV_RE.finditer(text):
-            if not bash or match.group(0) not in ENV_TEMPLATE_NAMES:
-                return match.group(0), match.start(), match.end(), \
-                    "secret store: " + match.group(0)
+        # Resolve complete candidate filenames (respecting quotes, escapes,
+        # and POSIX shell word boundaries) before checking `ENV_TEMPLATE_NAMES`,
+        # matching `secret_store_name`.
+        dotenv_hit = _bash_dotenv_source(text) if bash else _text_dotenv_source(text)
+        if dotenv_hit is not None:
+            return dotenv_hit
         match = SECRET_STORE_RE.search(text)
         if match:
             return match.group(0), match.start(), match.end(), \
-                "secret store: " + match.group(0)
+                _SECRET_STORE_REFERENCE_REASON
     for match in SECRET_NAME_RE.finditer(text):
         name = next(g for g in match.groups() if g)
         explicit_environment = match.group(1) is not None or match.group(4) is not None
         if _secret_bearing_name(name, explicit_environment=explicit_environment):
             return match.group(0), match.start(), match.end(), \
-                "secret-bearing name: " + name
+                "secret-bearing variable reference"
     return None
 
 
