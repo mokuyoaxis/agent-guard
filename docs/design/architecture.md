@@ -330,7 +330,7 @@ order of value:
 
 ## Implementation status and design directions
 
-Core enforcement primitives, cleanup planning, and controlled Lab calibration are implemented and tracked per release tag—see [compatibility](compatibility.md), [0.3.6 release notes](../releases/release-notes-0.3.6.md), and [0.3.5 release notes](../releases/release-notes-0.3.5.md) for versioned contracts and upgrade rules, and [changes and maintenance details](../releases/unreleased.md) for maintenance history.
+Core enforcement primitives, cleanup planning, and controlled Lab calibration are implemented and tracked per release tag—see [compatibility](compatibility.md), [0.3.7 release notes](../releases/release-notes-0.3.7.md), and [0.3.6 release notes](../releases/release-notes-0.3.6.md) for versioned contracts and upgrade rules, and [changes and maintenance details](../releases/unreleased.md) for maintenance history.
 
 ### Shipped foundation and active boundaries
 

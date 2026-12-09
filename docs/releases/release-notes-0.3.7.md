@@ -14,9 +14,12 @@ heredoc、dotenv 模板和截断 PEM 的判定。升级沿用 `0.3.6` 的 CLI／
 - POSIX LF continuations preserve command and target boundaries. Claude Code,
   Kimi Code, and the DSH adapter forward supported continuation, mixed-quote,
   and command-head brace forms to Core.
-- Literal target paths retain leading and trailing whitespace. Supported ANSI-C
-  byte escapes preserve UTF-8 file names. Locale-dependent Unicode escapes and
-  ambiguous target paths fail closed.
+- POSIX shell classification preserves leading and trailing whitespace in
+  literal target paths. Supported ANSI-C byte escapes preserve UTF-8 file
+  names. Locale-dependent Unicode escapes and ambiguous target paths fail
+  closed. Cleanup selection, MCP deletion, and MCP selective restore reject
+  targets ending in whitespace.
+  [Cleanup Copilot](../guides/cleanup-plan.md) · [MCP path rules](../guides/mcp.md#tools-and-limits)
 - Inline deletion classification covers more valid Python, Perl, and Node
   forms. Normal imports, collection operations, and standalone help queries
   remain usable. [Delete-guard policy](../../skills/delete-guard/references/policy.md)
@@ -31,8 +34,8 @@ heredoc、dotenv 模板和截断 PEM 的判定。升级沿用 `0.3.6` 的 CLI／
   text.
 - Exact dotenv template file names remain exempt from the source-reference rule
   after supported shell quote reconstruction. Regular credential scanning still
-  applies. Truncated PEM detection counts contiguous body lines together and
-  sanitizes short trailing lines and partial footer text.
+  applies. Exfil-guard accumulates contiguous body lines to redact recognized
+  truncated PEM blocks, including short final lines and partial closing markers.
   [Exfil-guard rules](../../skills/exfil-guard/references/rules.md)
 
 ## Upgrade and verification
@@ -44,9 +47,14 @@ registry or use a checked archive. [Installation guide](../guides/getting-starte
 · [GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.7)
 · [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.7)
 
-Candidate validation covers deterministic parser and redaction tests, simulated
-adapter checks, an isolated archive install, and selective restore with both
-vacant and occupied original paths. Native host evidence remains scoped to
-each recorded host and entry point. Protection applies at inspected entry
-points. Operating-system isolation is a separate deployment boundary.
+Release pre-flight validation covers the 15-job cross-platform CI matrix on
+the candidate commits (Linux and macOS Python `3.9`–`3.13`, Optional MCP Python
+`3.10`/`3.13`, Node 22 DSH checks, and Windows Core RC Python `3.13`),
+deterministic parser and redaction regressions, simulated adapter checks, an
+isolated archive install, and selective restore with both vacant and occupied
+original paths. Native host evidence remains scoped to each recorded host and
+entry point. Online Unicode enforcement and non-delete overwrite checkpoints
+remain outside this release. Protection applies at inspected entry points;
+operating-system isolation is a separate deployment boundary.
 [Harness capabilities](../guides/harness-capabilities.md)
+· [Development CI](https://github.com/mokuyoaxis/agent-guard/actions/workflows/ci.yml)

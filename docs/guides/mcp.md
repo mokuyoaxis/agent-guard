@@ -5,7 +5,11 @@ The local stdio MCP server gives a coding-agent client structured, workspace-bou
 **Core boundary:** Registering MCP tools does **not** intercept native shell `rm`, custom scripts, or editor deletions that bypass the server. Keep a compatible host blocking hook active wherever automatic interception of native tool calls is required.
 
 > [!NOTE]
-> **Version scope & test evidence:** Base MCP deletion/recovery/status tools arrived in `0.2.7`, [`doctor mcp`](#diagnose-a-local-service-028) in `0.2.8`, read-only [`cleanup_discover` / `cleanup_measure`](#cleanup-observations-029) in `0.2.9`, reviewed task workflows ([`cleanup_plan` / `cleanup_execute` / `cleanup_task_status`](#reviewed-maintenance-tasks-030-development), [`status(view=overview)`](read-only-query.md), plus an optional 11th [Codex confirmation tool](#host-confirmation-030-development)) in **`0.3.0`**, three Exfil tools plus `restore_preview` (14 default / 15 Codex) in **`0.3.2`**, `safe_read` (15 default / 16 Codex), overview-only `status` storage measurement, and selective `restore` / `restore_preview` `paths` in **`0.3.3`**, shared `manifest_coverage` (`transactions` `partial: true` plus fail-closed `restore_preview` / `restore`) and Cursor CLI `2026.11.22-e9042b2` stdio MCP evidence in **`0.3.4`**, and tightened `cleanup_discover` scope and `cleanup_task_status` `PARTIAL`/`UNKNOWN` handoff wording with description regressions in **`0.3.5`** (`0.3.6` changes Core classification and redaction only, with no MCP tool surface change). Tool discovery alone does not prove task completion or host enforcement; see the [0.3.0 acceptance report](../reports/test-report-maintenance-0.3.0.md) and [0.3.6 release notes](../releases/release-notes-0.3.6.md) for recorded runs and deferred Claude model checks.
+> **Version scope & test evidence**
+>
+> Base MCP deletion/recovery/status tools arrived in `0.2.7`, [`doctor mcp`](#diagnose-a-local-service-028) in `0.2.8`, read-only [`cleanup_discover` / `cleanup_measure`](#cleanup-observations-029) in `0.2.9`, reviewed task workflows ([`cleanup_plan` / `cleanup_execute` / `cleanup_task_status`](#reviewed-maintenance-tasks-030-development), [`status(view=overview)`](read-only-query.md), plus an optional 11th [Codex confirmation tool](#host-confirmation-030-development)) in **`0.3.0`**, three Exfil tools plus `restore_preview` (14 default / 15 Codex) in **`0.3.2`**, `safe_read` (15 default / 16 Codex), overview-only `status` storage measurement, and selective `restore` / `restore_preview` `paths` in **`0.3.3`**, shared `manifest_coverage` (`transactions` `partial: true` plus fail-closed `restore_preview` / `restore`) and Cursor CLI `2026.11.22-e9042b2` stdio MCP evidence in **`0.3.4`**, and tightened `cleanup_discover` scope and `cleanup_task_status` `PARTIAL`/`UNKNOWN` handoff wording with description regressions in **`0.3.5`**.
+>
+> Releases `0.3.6` and `0.3.7` harden Core classification, redaction, and adapter prefilters within the existing MCP tool surface. Task completion and host enforcement require runtime evidence. See the [0.3.0 acceptance report](../reports/test-report-maintenance-0.3.0.md) and [0.3.7 release notes](../releases/release-notes-0.3.7.md) for recorded runs and deferred Claude model checks.
 
 ## Install the optional adapter
 
@@ -287,8 +291,12 @@ wildcards or indeterminable effects. Literal transport does not relax those
 rules. No shell parses these arguments. Unknown tool
 arguments and incorrect types are refused, including boolean values for
 integer fields.
-The MCP adapter refuses paths that normalize to a name ending in whitespace.
-The Core also applies its restrictions on glob and variable-like filenames.
+For `safe_delete`, `restore`, and `restore_preview`, the MCP adapter rejects
+explicit `paths` entries whose normalized names end in whitespace.
+`cleanup_plan` applies the same check to `targets`, `discard`, `protect`, and
+`select`. The read-only `cleanup_discover` and `cleanup_measure` tools preserve
+trailing whitespace in literal directory scopes. The Core also applies its
+restrictions on glob and variable-like filenames to deletion targets.
 
 Results carry `tool`, `ok`, `exit_code` and the existing CLI JSON in `result`;
 MCP errors are marked as errors as well. Adapter failures use an `error`

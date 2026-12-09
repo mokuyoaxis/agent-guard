@@ -2,10 +2,49 @@
 
 <a id="current-unreleased-scope"></a>
 
-The **[0.3.7 candidate](release-notes-0.3.7.md)** includes POSIX classification
-and target-path fixes, adapter prefilter alignment, and Exfil-guard improvements
-for environment reads, heredocs, dotenv templates, and truncated PEM blocks.
-The published maintenance history starts with **[0.3.6](release-notes-0.3.6.md)**.
+No unreleased feature changes sit ahead of **[0.3.7](release-notes-0.3.7.md)** yet.
+The next section ships in **[0.3.7](release-notes-0.3.7.md)** (absent from
+published `0.3.6`). Before registry installation, verify the exact
+[GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.7)
+and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.7).
+
+## Shell classification and secret-source hardening (0.3.7)
+
+- **Delete-guard POSIX continuations, literal paths, inline forms, and adapter prefilter parity:**
+  Handles POSIX LF (`\` + LF) continuations across unquoted, double-quoted,
+  mid-word, and nested shell forms. Single quotes preserve backslash-LF as
+  literal text, and raw CRLF follows Bash's quoting and command boundaries.
+  Dangling bare backslashes in inspected commands fail closed. Aligns Claude
+  Code, Kimi Code, and DSH adapter prefilters across LF continuations,
+  mixed-quote / ANSI-C command verbs, and command-head brace expansions. Shell
+  classification preserves leading and trailing whitespace in literal target
+  paths and decodes supported ANSI-C octal/hex byte escapes for UTF-8 file
+  names. Locale-dependent `\u`/`\U` escapes and malformed byte sequences fail
+  closed. Cleanup selection, MCP deletion, and MCP selective restore reject
+  targets ending in whitespace. Inline interpreter deletion detection covers
+  additional valid Python, Perl, and Node forms while keeping normal imports,
+  collection operations, and standalone help queries quiet.
+  [Delete-guard policy](../../skills/delete-guard/references/policy.md) ·
+  [Cleanup Copilot](../guides/cleanup-plan.md) · [MCP path rules](../guides/mcp.md#tools-and-limits)
+- **Exfil-guard environment dumps, heredocs, dotenv templates, and truncated PEM blocks:**
+  Lexical Bash segment parsing and two-phase `env` option/assignment handling
+  recognize and block supported whole-environment reads through wrappers or
+  after option termination. Ordinary named lookups and child commands retain
+  their classifications. DSH Bash Exfil prefiltering follows Core
+  LF-continuation semantics. Heredoc detection distinguishes literal data,
+  including input to fixed-script stdin readers, from shell-executed stdin
+  across single-line and multi-line quoted command headers. It scans the
+  original text for credentials and fails closed on ambiguous boundaries.
+  Supported shell quote reconstruction preserves exact dotenv template
+  exemptions while protecting recognized secret-file references. Exfil-guard
+  accumulates contiguous Base64 body lines to redact recognized truncated PEM
+  blocks, including short final lines and partial closing markers.
+  Online Unicode enforcement remains a separate follow-up outside this release.
+  Agent Guard provides an operational guardrail at inspected entry points, not
+  OS-level isolation.
+  [Exfil-guard rules](../../skills/exfil-guard/references/rules.md)
+
+## Published maintenance history
 
 The next section ships in **[0.3.6](release-notes-0.3.6.md)** (absent from
 published `0.3.5`). Before registry installation, verify the exact
@@ -46,8 +85,6 @@ and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.6)
   change. Agent Guard provides an operational guardrail at inspected entry
   points, not OS-level isolation.
   [Exfil-guard rules](../../skills/exfil-guard/references/rules.md)
-
-## Published maintenance history
 
 The next section ships in **[0.3.5](release-notes-0.3.5.md)** (absent from
 published `0.3.4`). Before registry installation, verify the exact
