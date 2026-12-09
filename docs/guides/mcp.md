@@ -287,10 +287,8 @@ wildcards or indeterminable effects. Literal transport does not relax those
 rules. No shell parses these arguments. Unknown tool
 arguments and incorrect types are refused, including boolean values for
 integer fields.
-Paths that normalize to a name ending in whitespace are refused, because
-the underlying classifier trims that spelling. Existing Core restrictions
-on glob/variable-like filenames still apply; literal passing prevents
-selecting neighboring names but does not relax those refusals.
+The MCP adapter refuses paths that normalize to a name ending in whitespace.
+The Core also applies its restrictions on glob and variable-like filenames.
 
 Results carry `tool`, `ok`, `exit_code` and the existing CLI JSON in `result`;
 MCP errors are marked as errors as well. Adapter failures use an `error`

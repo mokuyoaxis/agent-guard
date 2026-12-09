@@ -294,7 +294,9 @@ def plan_cleanup(
                 config_loader=lambda workspace: delete_config,
                 regenerable_check=regenerable)
             result["policy_code"] = verdict.code
-            literal = (not specs[0].wildcard and not specs[0].indeterminable
+            # Cleanup only selects targets whose reviewed spelling has no trailing whitespace.
+            literal = (spelling == spelling.rstrip()
+                       and not specs[0].wildcard and not specs[0].indeterminable
                        and specs[0].resolved == os.path.join(root, node.path))
             if literal and not verdict.blocked:
                 result["selectable"] = True

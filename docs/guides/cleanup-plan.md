@@ -479,9 +479,9 @@ Exit 0 means a complete plan, cancellation, or completed execution. Exit 1
 means an incomplete default scan. Exit 2 means invalid options, refusal or
 stopped execution; inspect `reports` for partial effects.
 
-Names unsupported by the existing concrete path API, including glob
-characters, substitution syntax or trailing whitespace, remain blocked as
-individual selections. Ordinary spaces and leading dashes are supported.
+Cleanup blocks individual selections containing glob characters or
+substitution syntax, or ending in whitespace. Ordinary spaces and leading
+dashes are supported.
 No rm wildcard rule, recovery format, GC policy or production dependency
 changes. Adding the Core module and package command changes doctor runtime
 fingerprints, so older baselines can become `DRIFTED`; review and validate
