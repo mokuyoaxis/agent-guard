@@ -204,11 +204,12 @@ export const Config = {
 };
 
 const INLINE_DELETE_API_PATTERN =
-  "\\bshutil\\.rmtree\\b" +
-  "|\\bos\\.(?:remove|unlink|rmdir|removedirs)\\b" +
-  "|\\.(?:unlink|rmdir|rmSync|unlinkSync|rmdirSync)\\s*\\(" +
-  "|\\bfs(?:\\.promises)?\\.(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\\b" +
-  "|\\brequire\\s*\\(\\s*['\"](?:node:)?fs(?:/promises)?['\"]\\s*\\)\\s*(?:\\.promises)?\\.(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\\b" +
+  "\\bshutil\\s*\\.\\s*rmtree\\b" +
+  "|\\bos\\s*\\.\\s*(?:remove|unlink|rmdir|removedirs)\\b" +
+  "|\\(\\s*os\\s*\\)\\s*\\.\\s*(?:remove|unlink|rmdir|removedirs)\\b" +
+  "|\\.\\s*(?:unlink|rmdir|rmSync|unlinkSync|rmdirSync)\\s*\\(" +
+  "|\\bfs(?:\\s*\\.\\s*promises)?\\s*\\.\\s*(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\\b" +
+  "|\\b(?:require|import)\\s*\\(\\s*['\"`](?:node:)?fs(?:/promises)?['\"`]\\s*\\)\\s*(?:\\.\\s*promises)?\\s*\\.\\s*(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\\b" +
   "|\\bDeno\\.remove(?:Sync)?\\b" +
   "|\\brimraf\\b" +
   "|\\bFileUtils\\.rm(?:_rf|_r|_f)?\\b" +
@@ -219,13 +220,19 @@ const INLINE_PREFILTER_EXTRA =
   "|\\bfrom\\s+os\\s+import\\b" +
   "|\\bimport\\s+os\\s+as\\b" +
   "|\\b(?:rmSync|unlinkSync|rmdirSync)\\b" +
-  "|\\b(?:require\\s*\\(\\s*['\"](?:node:)?fs(?:/promises)?['\"]\\s*\\)|from\\s+['\"](?:node:)?fs(?:/promises)?['\"])";
+  "|\\b(?:(?:require|import)\\s*\\(\\s*['\"`](?:node:)?fs(?:/promises)?['\"`]\\s*\\)|from\\s+['\"](?:node:)?fs(?:/promises)?['\"])";
 
 // Aligned with core/classifier.py vocabulary (V1: Linux/macOS).
+const POSIX_LF_CONT_RE = /(?<!\\)((?:\\\\)*)\\\n/g;
+
+function stripPosixLfContinuations(command) {
+  return command.includes("\\\n") ? command.replace(POSIX_LF_CONT_RE, "$1") : command;
+}
+
 const DESTRUCTIVE_RE = new RegExp(
   "\\b(rm|rmdir|unlink|shred)\\b" +
-    "|\\bfind\\b[^\\n|;&]*-delete\\b" +
-    "|\\bgit\\b[^\\n|;&]*\\b(clean|reset|restore|checkout|push)\\b" +
+    "|\\bfind\\b(?:[^\\n|;&]|\\\\\\n)*-delete\\b" +
+    "|\\bgit\\b(?:[^\\n|;&]|\\\\\\n)*\\b(clean|reset|restore|checkout|push)\\b" +
     "|" + INLINE_DELETE_API_PATTERN + INLINE_PREFILTER_EXTRA
 );
 
@@ -235,10 +242,327 @@ const DESTRUCTIVE_RE = new RegExp(
 const DESTRUCTIVE_RE_WINDOWS = new RegExp(
   "\\b(rm|ri|rd|rmdir|del|erase|remove-item)\\b" +
     "|-\\s?(recurse|force|whatif|literalpath)\\b" +
-    "|\\bgit\\b[^\\n|;&]*\\b(clean|reset|restore|checkout|push)\\b" +
+    "|\\bgit\\b(?:[^\\n|;&]|\\\\\\n)*\\b(clean|reset|restore|checkout|push)\\b" +
     "|" + INLINE_DELETE_API_PATTERN + INLINE_PREFILTER_EXTRA,
   "i"
 );
+
+const BRACE_RANGE_RE = /^(?:-?\d+\.\.-?\d+|[A-Za-z]\.\.[A-Za-z])(?:\.\.-?\d+)?$/;
+
+function hasUnquotedBraceExpansion(text) {
+  if (!text.includes("{") || !text.includes("}")) {
+    return false;
+  }
+  const n = text.length;
+  let i = 0;
+  const isBreak = (c) => c === " " || c === "\t" || c === "\r" || c === "\n" ||
+    c === ";" || c === "&" || c === "|";
+  while (i < n) {
+    if (isBreak(text[i])) {
+      i += 1;
+      continue;
+    }
+    const chars = [];
+    const unquoted = [];
+    while (i < n && !isBreak(text[i])) {
+      const c = text[i];
+      if (c === "$" && i + 1 < n && text[i + 1] === "'") {
+        i += 2;
+        let closed = false;
+        while (i < n) {
+          if (text[i] === "\\" && i + 1 < n) {
+            chars.push(text[i + 1]);
+            unquoted.push(false);
+            i += 2;
+            continue;
+          }
+          if (text[i] === "'") {
+            i += 1;
+            closed = true;
+            break;
+          }
+          chars.push(text[i]);
+          unquoted.push(false);
+          i += 1;
+        }
+        if (!closed) return true;
+        continue;
+      }
+      if (c === "'") {
+        i += 1;
+        let closed = false;
+        while (i < n) {
+          if (text[i] === "'") {
+            i += 1;
+            closed = true;
+            break;
+          }
+          chars.push(text[i]);
+          unquoted.push(false);
+          i += 1;
+        }
+        if (!closed) return true;
+        continue;
+      }
+      if (c === '"') {
+        i += 1;
+        let closed = false;
+        while (i < n) {
+          if (text[i] === "\\" && i + 1 < n && (text[i + 1] === '"' || text[i + 1] === "\\")) {
+            chars.push(text[i + 1]);
+            unquoted.push(false);
+            i += 2;
+            continue;
+          }
+          if (text[i] === '"') {
+            i += 1;
+            closed = true;
+            break;
+          }
+          chars.push(text[i]);
+          unquoted.push(false);
+          i += 1;
+        }
+        if (!closed) return true;
+        continue;
+      }
+      if (c === "\\") {
+        if (i + 1 < n) {
+          chars.push(text[i + 1]);
+          unquoted.push(false);
+          i += 2;
+          continue;
+        }
+        return true;
+      }
+      chars.push(c);
+      unquoted.push(true);
+      i += 1;
+    }
+    const stack = [];
+    let paramDepth = 0;
+    for (let idx = 0; idx < chars.length; idx += 1) {
+      if (!unquoted[idx]) continue;
+      if (chars[idx] === "{") {
+        const isParam = idx > 0 && chars[idx - 1] === "$" && unquoted[idx - 1];
+        stack.push([idx, isParam]);
+        if (isParam) paramDepth += 1;
+      } else if (chars[idx] === "}" && stack.length > 0) {
+        const [start, isParam] = stack.pop();
+        if (isParam) {
+          paramDepth -= 1;
+          continue;
+        }
+        if (paramDepth > 0) continue;
+        let depth = 0;
+        let hasTopComma = false;
+        let allUnquoted = idx > start + 1;
+        for (let k = start + 1; k < idx; k += 1) {
+          if (!unquoted[k]) {
+            allUnquoted = false;
+            continue;
+          }
+          if (chars[k] === "{") depth += 1;
+          else if (chars[k] === "}") depth = Math.max(0, depth - 1);
+          else if (depth === 0 && chars[k] === ",") {
+            hasTopComma = true;
+            break;
+          }
+        }
+        if (hasTopComma) return true;
+        if (allUnquoted && BRACE_RANGE_RE.test(chars.slice(start + 1, idx).join(""))) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+const ANSI_C_SIMPLE_ESCAPES = {
+  a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f",
+  n: "\n", r: "\r", t: "\t", v: "\v", "\\": "\\",
+  "'": "'", '"': '"', "?": "?",
+};
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER_FATAL = new TextDecoder("utf-8", { fatal: true });
+
+function decodeAnsiCQuote(text, start) {
+  const n = text.length;
+  let i = start + 1;
+  const bytes = [];
+  const pushUtf8 = (s) => {
+    for (const b of UTF8_ENCODER.encode(s)) bytes.push(b);
+  };
+  while (i < n) {
+    const ch = text[i];
+    if (ch === "'") {
+      try {
+        return [UTF8_DECODER_FATAL.decode(Uint8Array.from(bytes)), i + 1];
+      } catch {
+        return null;
+      }
+    }
+    if (ch === "\\") {
+      if (i + 1 >= n) return null;
+      const nxt = text[i + 1];
+      if (Object.prototype.hasOwnProperty.call(ANSI_C_SIMPLE_ESCAPES, nxt)) {
+        pushUtf8(ANSI_C_SIMPLE_ESCAPES[nxt]);
+        i += 2;
+      } else if (nxt === "c") {
+        return null;
+      } else if (nxt === "x") {
+        const hx = /^[0-9A-Fa-f]{1,2}/.exec(text.slice(i + 2, i + 4));
+        if (hx) {
+          const val = parseInt(hx[0], 16);
+          if (val === 0) return null;
+          bytes.push(val);
+          i += 2 + hx[0].length;
+        } else {
+          pushUtf8("\\x");
+          i += 2;
+        }
+      } else if (nxt === "u") {
+        if (/^[0-9A-Fa-f]/.test(text.slice(i + 2, i + 3))) return null;
+        pushUtf8("\\u");
+        i += 2;
+      } else if (nxt === "U") {
+        if (/^[0-9A-Fa-f]/.test(text.slice(i + 2, i + 3))) return null;
+        pushUtf8("\\U");
+        i += 2;
+      } else if (nxt >= "0" && nxt <= "7") {
+        const oct = /^[0-7]{1,3}/.exec(text.slice(i + 1, i + 4));
+        const val = parseInt(oct[0], 8) & 0xff;
+        if (val === 0) return null;
+        bytes.push(val);
+        i += 1 + oct[0].length;
+      } else {
+        pushUtf8("\\" + nxt);
+        i += 2;
+      }
+      continue;
+    }
+    pushUtf8(ch);
+    i += 1;
+  }
+  return null;
+}
+
+function dequotePosixForPrefilter(text) {
+  if (!text.includes("'") && !text.includes('"') && !text.includes("\\")) {
+    return text;
+  }
+  const out = [];
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    const c = text[i];
+    if (c === "$" && i + 1 < n && text[i + 1] === "'") {
+      const res = decodeAnsiCQuote(text, i + 1);
+      if (res === null) return null;
+      out.push(res[0]);
+      i = res[1];
+      continue;
+    }
+    if (c === "'") {
+      const end = text.indexOf("'", i + 1);
+      if (end < 0) return null;
+      out.push(text.slice(i + 1, end));
+      i = end + 1;
+      continue;
+    }
+    if (c === '"') {
+      i += 1;
+      let closed = false;
+      while (i < n) {
+        if (text[i] === "\\") {
+          if (i + 1 < n && text[i + 1] === "\n") {
+            i += 2;
+            continue;
+          }
+          if (i + 1 < n && (text[i + 1] === '"' || text[i + 1] === "\\")) {
+            out.push(text[i + 1]);
+            i += 2;
+            continue;
+          }
+          out.push("\\");
+          i += 1;
+          continue;
+        }
+        if (text[i] === '"') {
+          i += 1;
+          closed = true;
+          break;
+        }
+        out.push(text[i]);
+        i += 1;
+      }
+      if (!closed) return null;
+      continue;
+    }
+    if (c === "\\") {
+      if (i + 1 < n) {
+        if (text[i + 1] === "\n") {
+          i += 2;
+          continue;
+        }
+        out.push(text[i + 1]);
+        i += 2;
+        continue;
+      }
+      return null;
+    }
+    out.push(c);
+    i += 1;
+  }
+  return out.join("");
+}
+
+function matchesDestructivePrefilter(command) {
+  if (DESTRUCTIVE_RE.test(command) || DESTRUCTIVE_RE_WINDOWS.test(command)) {
+    return true;
+  }
+  const normalized = stripPosixLfContinuations(command);
+  if (normalized !== command &&
+      (DESTRUCTIVE_RE.test(normalized) || DESTRUCTIVE_RE_WINDOWS.test(normalized))) {
+    return true;
+  }
+  if (hasUnquotedBraceExpansion(normalized)) {
+    return true;
+  }
+  if (normalized.includes("'") || normalized.includes('"') || normalized.includes("\\")) {
+    const dequoted = dequotePosixForPrefilter(normalized);
+    if (dequoted === null) return true;
+    if (dequoted !== normalized &&
+        (DESTRUCTIVE_RE.test(dequoted) || DESTRUCTIVE_RE_WINDOWS.test(dequoted))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function matchesExfilBashPrefilter(command) {
+  if (EXFIL_BASH_SUSPECT.test(command)) {
+    return true;
+  }
+  const normalized = stripPosixLfContinuations(command);
+  if (normalized !== command && EXFIL_BASH_SUSPECT.test(normalized)) {
+    return true;
+  }
+  if (normalized.includes("'") || normalized.includes('"') || normalized.includes("\\")) {
+    const dequoted = dequotePosixForPrefilter(normalized);
+    if (dequoted !== null && dequoted !== normalized && EXFIL_BASH_SUSPECT.test(dequoted)) {
+      return true;
+    }
+  }
+  if (/['"\\]/.test(normalized)) {
+    const stripped = normalized.replace(/['"\\]/g, "");
+    if (stripped !== normalized && EXFIL_BASH_SUSPECT.test(stripped)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function dialectSelector(args, config, env) {
   const fromArgs = args && args.dialect;
@@ -469,7 +793,7 @@ function contribute(ctx, config, rt) {
           typeof args.command === "string" ? args.command : "";
         if (config.exfilBashGuard === true && command) {
           if (Buffer.byteLength(command, "utf8") > EXFIL_BASH_MAX_INPUT) return exfilRefusal();
-          if (EXFIL_BASH_SUSPECT.test(command)) {
+          if (matchesExfilBashPrefilter(command)) {
             const folder = typeof args.workdir === "string" ? args.workdir : ".";
             const workdir = path.resolve(config.defaultCwd || process.cwd(), folder);
             const refused = await checkBashExfil(rt.exfilBashScript, command, workdir, exec.signal);
@@ -478,8 +802,7 @@ function contribute(ctx, config, rt) {
         }
         // A dialect selector is still forwarded to the Core for validation.
         const selector = dialectSelector(args, config, process.env);
-        if (!command ||
-            !(DESTRUCTIVE_RE.test(command) || DESTRUCTIVE_RE_WINDOWS.test(command))) {
+        if (!command || !matchesDestructivePrefilter(command)) {
           return next();
         }
 

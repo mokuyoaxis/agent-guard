@@ -30,6 +30,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import sys
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
@@ -99,11 +100,12 @@ def protected_ancestor_root(path: Optional[str]) -> Optional[str]:
     return None
 
 _INLINE_DELETE_API_PATTERN = (
-    r"\bshutil\.rmtree\b"
-    r"|\bos\.(?:remove|unlink|rmdir|removedirs)\b"
-    r"|\.(?:unlink|rmdir|rmSync|unlinkSync|rmdirSync)\s*\("
-    r"|\bfs(?:\.promises)?\.(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\b"
-    r"|\brequire\s*\(\s*['\"](?:node:)?fs(?:/promises)?['\"]\s*\)\s*(?:\.promises)?\.(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\b"
+    r"\bshutil\s*\.\s*rmtree\b"
+    r"|\bos\s*\.\s*(?:remove|unlink|rmdir|removedirs)\b"
+    r"|\(\s*os\s*\)\s*\.\s*(?:remove|unlink|rmdir|removedirs)\b"
+    r"|\.\s*(?:unlink|rmdir|rmSync|unlinkSync|rmdirSync)\s*\("
+    r"|\bfs(?:\s*\.\s*promises)?\s*\.\s*(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\b"
+    r"|\b(?:require|import)\s*\(\s*['\"`](?:node:)?fs(?:/promises)?['\"`]\s*\)\s*(?:\.\s*promises)?\s*\.\s*(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\b"
     r"|\bDeno\.remove(?:Sync)?\b"
     r"|\brimraf\b"
     r"|\bFileUtils\.rm(?:_rf|_r|_f)?\b"
@@ -123,15 +125,25 @@ _INLINE_PREFILTER_EXTRA = (
     r"|\bfrom\s+os\s+import\b"
     r"|\bimport\s+os\s+as\b"
     r"|\b(?:rmSync|unlinkSync|rmdirSync)\b"
-    r"|\b(?:require\s*\(\s*['\"](?:node:)?fs(?:/promises)?['\"]\s*\)|from\s+['\"](?:node:)?fs(?:/promises)?['\"])"
+    r"|\b(?:(?:require|import)\s*\(\s*['\"`](?:node:)?fs(?:/promises)?['\"`]\s*\)|from\s+['\"](?:node:)?fs(?:/promises)?['\"])"
 )
 
 # Single-source keyword prefilter: harness adapters use it to skip
 # non-destructive traffic at regex cost before invoking check.py.
+_POSIX_LF_CONT_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+
+
+def _strip_posix_lf_continuations(text: str) -> str:
+    """Collapse unescaped POSIX backslash-LF continuations for prefilter/smell checks."""
+    if "\\\n" not in text:
+        return text
+    return _POSIX_LF_CONT_RE.sub(r"\1", text)
+
+
 DESTRUCTIVE_PREFILTER_RE = re.compile(
     r"\b(rm|rmdir|unlink|shred)\b"
-    r"|\bfind\b[^\n|;&]*-delete\b"
-    r"|\bgit\b[^\n|;&]*\b(clean|reset|restore|checkout|push)\b"
+    r"|\bfind\b(?:[^\n|;&]|\\\n)*-delete\b"
+    r"|\bgit\b(?:[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b"
     r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA)
 
 # Windows-native prefilter vocabulary. The POSIX regex above never matches
@@ -142,9 +154,308 @@ DESTRUCTIVE_PREFILTER_RE = re.compile(
 DESTRUCTIVE_PREFILTER_RE_WINDOWS = re.compile(
     r"\b(rm|ri|rd|rmdir|del|erase|remove-item)\b"
     r"|-\s?(recurse|force|whatif|literalpath)\b"
-    r"|\bgit\b[^\n|;&]*\b(clean|reset|restore|checkout|push)\b"
+    r"|\bgit\b(?:[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b"
     r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA,
     re.IGNORECASE)
+
+
+_BRACE_RANGE_PREFILTER_RE = re.compile(
+    r"^(?:-?\d+\.\.-?\d+|[A-Za-z]\.\.[A-Za-z])(?:\.\.-?\d+)?\Z"
+)
+
+
+def _has_unquoted_brace_expansion(text: str) -> bool:
+    """True when text contains an unquoted POSIX/Bash brace expansion token."""
+    if "{" not in text or "}" not in text:
+        return False
+    n = len(text)
+    i = 0
+    ws = " \t\r\n"
+    seps = ";&|"
+    while i < n:
+        if text[i] in ws or text[i] in seps:
+            i += 1
+            continue
+        chars: List[str] = []
+        unquoted: List[bool] = []
+        while i < n and text[i] not in ws and text[i] not in seps:
+            c = text[i]
+            if c == "$" and i + 1 < n and text[i + 1] == "'":
+                i += 2
+                closed = False
+                while i < n:
+                    if text[i] == "\\" and i + 1 < n:
+                        chars.append(text[i + 1])
+                        unquoted.append(False)
+                        i += 2
+                        continue
+                    if text[i] == "'":
+                        i += 1
+                        closed = True
+                        break
+                    chars.append(text[i])
+                    unquoted.append(False)
+                    i += 1
+                if not closed:
+                    return True
+                continue
+            if c == "'":
+                i += 1
+                closed = False
+                while i < n:
+                    if text[i] == "'":
+                        i += 1
+                        closed = True
+                        break
+                    chars.append(text[i])
+                    unquoted.append(False)
+                    i += 1
+                if not closed:
+                    return True
+                continue
+            if c == '"':
+                i += 1
+                closed = False
+                while i < n:
+                    if text[i] == "\\" and i + 1 < n and text[i + 1] in ('"', "\\"):
+                        chars.append(text[i + 1])
+                        unquoted.append(False)
+                        i += 2
+                        continue
+                    if text[i] == '"':
+                        i += 1
+                        closed = True
+                        break
+                    chars.append(text[i])
+                    unquoted.append(False)
+                    i += 1
+                if not closed:
+                    return True
+                continue
+            if c == "\\":
+                if i + 1 < n:
+                    chars.append(text[i + 1])
+                    unquoted.append(False)
+                    i += 2
+                    continue
+                return True
+            chars.append(c)
+            unquoted.append(True)
+            i += 1
+        stack: List[Tuple[int, bool]] = []
+        param_depth = 0
+        for idx, ch in enumerate(chars):
+            if not unquoted[idx]:
+                continue
+            if ch == "{":
+                is_param = idx > 0 and chars[idx - 1] == "$" and unquoted[idx - 1]
+                stack.append((idx, is_param))
+                if is_param:
+                    param_depth += 1
+            elif ch == "}" and stack:
+                start, is_param = stack.pop()
+                if is_param:
+                    param_depth -= 1
+                    continue
+                if param_depth > 0:
+                    continue
+                inner_chars = chars[start + 1:idx]
+                inner_unquoted = unquoted[start + 1:idx]
+                depth = 0
+                has_top_comma = False
+                for ic, uq in zip(inner_chars, inner_unquoted):
+                    if uq and ic == "{":
+                        depth += 1
+                    elif uq and ic == "}":
+                        depth = max(0, depth - 1)
+                    elif uq and depth == 0 and ic == ",":
+                        has_top_comma = True
+                        break
+                if has_top_comma:
+                    return True
+                if inner_chars and all(inner_unquoted) and _BRACE_RANGE_PREFILTER_RE.fullmatch(
+                    "".join(inner_chars)
+                ):
+                    return True
+    return False
+
+
+_ANSI_C_SIMPLE_ESCAPES = {
+    "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f",
+    "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\",
+    "'": "'", '"': '"', "?": "?",
+}
+_ANSI_C_HEX_RE = re.compile(r"^[0-9A-Fa-f]{1,2}")
+_ANSI_C_OCT_RE = re.compile(r"^[0-7]{1,3}")
+_ANSI_C_UNI4_RE = re.compile(r"^[0-9A-Fa-f]{1,4}")
+_ANSI_C_UNI8_RE = re.compile(r"^[0-9A-Fa-f]{1,8}")
+
+
+def _decode_ansi_c_quote(cmd: str, start: int) -> Tuple[str, int]:
+    """Decode Bash `$'...'` byte-accurately starting at the opening `'` index.
+
+    Bash interprets octal (`\\NNN`) and hex (`\\xHH`) escapes as raw bytes
+    independently of locale. Accumulate raw UTF-8 bytes so decoded filenames
+    match Bash verbatim (`$'\\344\\270\\255'` -> `'中'`). Fail closed
+    (`ValueError`) on locale-dependent Unicode escapes (`\\u`/`\\U`), NUL bytes,
+    control escapes (`\\cX`), invalid UTF-8 byte sequences, or non-UTF-8
+    filesystem encodings when non-ASCII bytes are present.
+    """
+    n = len(cmd)
+    i = start + 1
+    buf = bytearray()
+    while i < n:
+        ch = cmd[i]
+        if ch == "'":
+            if any(b >= 0x80 for b in buf):
+                fs_enc = (sys.getfilesystemencoding() or "").lower().replace("_", "-")
+                if fs_enc not in ("utf-8", "utf8"):
+                    raise ValueError("ANSI-C non-ASCII bytes require UTF-8 filesystem encoding")
+            try:
+                return buf.decode("utf-8"), i + 1
+            except UnicodeDecodeError as exc:
+                raise ValueError("ANSI-C quote contains non-UTF-8 byte sequence") from exc
+        if ch == "\\":
+            if i + 1 >= n:
+                raise ValueError("No closing quotation")
+            nxt = cmd[i + 1]
+            if nxt in _ANSI_C_SIMPLE_ESCAPES:
+                buf.extend(_ANSI_C_SIMPLE_ESCAPES[nxt].encode("utf-8"))
+                i += 2
+            elif nxt == "c":
+                raise ValueError("ANSI-C control escape cannot be safely resolved")
+            elif nxt == "x":
+                hx = _ANSI_C_HEX_RE.match(cmd[i + 2:i + 4])
+                if hx:
+                    byte_val = int(hx.group(0), 16)
+                    if byte_val == 0:
+                        raise ValueError("ANSI-C quote contains NUL byte")
+                    buf.append(byte_val)
+                    i += 2 + len(hx.group(0))
+                else:
+                    buf.extend(b"\\x")
+                    i += 2
+            elif nxt == "u":
+                hx = _ANSI_C_UNI4_RE.match(cmd[i + 2:i + 6])
+                if hx:
+                    raise ValueError("ANSI-C Unicode escape depends on shell locale")
+                buf.extend(b"\\u")
+                i += 2
+            elif nxt == "U":
+                hx = _ANSI_C_UNI8_RE.match(cmd[i + 2:i + 10])
+                if hx:
+                    raise ValueError("ANSI-C Unicode escape depends on shell locale")
+                buf.extend(b"\\U")
+                i += 2
+            elif nxt in "01234567":
+                oct_m = _ANSI_C_OCT_RE.match(cmd[i + 1:i + 4])
+                byte_val = int(oct_m.group(0), 8) & 0xFF
+                if byte_val == 0:
+                    raise ValueError("ANSI-C quote contains NUL byte")
+                buf.append(byte_val)
+                i += 1 + len(oct_m.group(0))
+            else:
+                buf.extend(b"\\")
+                buf.extend(nxt.encode("utf-8"))
+                i += 2
+            continue
+        buf.extend(ch.encode("utf-8"))
+        i += 1
+    raise ValueError("No closing quotation")
+
+
+def _dequote_posix_for_prefilter(text: str) -> Optional[str]:
+    """Flatten POSIX single, double, ANSI-C, and backslash-escaped words for prefilter screening.
+
+    Matches Core `_posix_lex` word concatenation across mixed quotes (`$'r''m'`,
+    `'r'$'m'`, `"r"$'m'`, `r'm'`, `r\\m`, `$'g'"i"'t'`) while preserving word
+    boundaries and keeping quoted `$'...'` inside double quotes literal.
+    Returns None when quoting/escaping cannot be resolved safely (unclosed
+    quote, trailing bare backslash, NUL byte, `\\cX`, locale-dependent
+    `\\u`/`\\U`, or invalid UTF-8 bytes) so the prefilter fails closed to Core.
+    """
+    if "'" not in text and '"' not in text and "\\" not in text:
+        return text
+    out: List[str] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        c = text[i]
+        if c == "$" and i + 1 < n and text[i + 1] == "'":
+            try:
+                decoded, i = _decode_ansi_c_quote(text, i + 1)
+            except ValueError:
+                return None
+            out.append(decoded)
+            continue
+        if c == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                return None
+            out.append(text[i + 1:end])
+            i = end + 1
+            continue
+        if c == '"':
+            i += 1
+            closed = False
+            while i < n:
+                if text[i] == "\\":
+                    if i + 1 < n and text[i + 1] == "\n":
+                        i += 2
+                        continue
+                    if i + 1 < n and text[i + 1] in ('"', "\\"):
+                        out.append(text[i + 1])
+                        i += 2
+                        continue
+                    out.append("\\")
+                    i += 1
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    closed = True
+                    break
+                out.append(text[i])
+                i += 1
+            if not closed:
+                return None
+            continue
+        if c == "\\":
+            if i + 1 < n:
+                if text[i + 1] == "\n":
+                    i += 2
+                    continue
+                out.append(text[i + 1])
+                i += 2
+                continue
+            return None
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def matches_destructive_prefilter(command: str) -> bool:
+    """True when a command should bypass the adapter fast path and enter Core."""
+    if (DESTRUCTIVE_PREFILTER_RE.search(command)
+            or DESTRUCTIVE_PREFILTER_RE_WINDOWS.search(command)):
+        return True
+    normalized = _strip_posix_lf_continuations(command)
+    if normalized != command and (
+        DESTRUCTIVE_PREFILTER_RE.search(normalized)
+        or DESTRUCTIVE_PREFILTER_RE_WINDOWS.search(normalized)
+    ):
+        return True
+    if _has_unquoted_brace_expansion(normalized):
+        return True
+    if "'" in normalized or '"' in normalized or "\\" in normalized:
+        dequoted = _dequote_posix_for_prefilter(normalized)
+        if dequoted is None:
+            return True
+        if dequoted != normalized and (
+            DESTRUCTIVE_PREFILTER_RE.search(dequoted)
+            or DESTRUCTIVE_PREFILTER_RE_WINDOWS.search(dequoted)
+        ):
+            return True
+    return False
 
 
 # Rough prefilter for "does this opaque string smell destructive at all".
@@ -152,10 +463,20 @@ DESTRUCTIVE_PREFILTER_RE_WINDOWS = re.compile(
 # parse structure and therefore only needs a yes/no smell test.
 DESTRUCTIVE_SMELL_RE = re.compile(
     r"\b(rm|rmdir|unlink|shred|del|erase|remove-item)\b|"
-    r"find\s+\S.*-delete|"
-    r"git\b[^\n|;&]*\b(clean|reset|restore|checkout|push)\b|mkfs\b",
+    r"find\s+\S(?:[^\n]|\\\n)*-delete|"
+    r"git\b(?:[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b|mkfs\b",
     re.IGNORECASE,
 )
+
+
+def _matches_destructive_smell(text: str) -> bool:
+    if DESTRUCTIVE_SMELL_RE.search(text):
+        return True
+    if "\\\n" in text:
+        normalized = _strip_posix_lf_continuations(text)
+        if normalized != text:
+            return bool(DESTRUCTIVE_SMELL_RE.search(normalized))
+    return False
 
 # --------------------------------------------------------------------- types
 
@@ -350,11 +671,26 @@ def classify_paths(
     specs: List[PathSpec] = []
     for raw in raw_paths:
         spec = PathSpec(raw=raw)
-        text = raw.strip()
-        if not text:
+        if not raw:
             spec.error = "empty path"
             specs.append(spec)
             continue
+        # Preserve significant leading/trailing whitespace in POSIX filenames
+        # (`'note.txt '`, `' note.txt'`). Whitespace-only inputs keep the
+        # explicit-API "empty path" refusal unless a literal entry with that
+        # exact name exists on disk.
+        text = raw
+        if not text.strip():
+            probe_exp = os.path.expanduser(text)
+            probe_abs = (
+                os.path.normpath(os.path.abspath(probe_exp))
+                if os.path.isabs(probe_exp)
+                else os.path.normpath(os.path.abspath(os.path.join(base_dir, probe_exp)))
+            )
+            if not os.path.lexists(probe_abs):
+                spec.error = "empty path"
+                specs.append(spec)
+                continue
         spec.wildcard = _has_glob(text)
         if _is_windows_absolute(text):
             # NOT host-relative and NOT resolvable here: mapping `C:/x` onto
@@ -490,7 +826,7 @@ def _extract_unquoted_braces(chars: List[str], unquoted: List[bool]) -> Tuple[st
 
 
 def _expand_head_brace_candidates(token: _PosixToken, limit: int = 64) -> List[str]:
-    """Bounded comma-expansion of a command-head token containing unquoted braces."""
+    """Bounded comma/letter-range expansion of a command-head token with unquoted braces."""
     if not token.unquoted_braces:
         return [token.value]
     results = [token.value]
@@ -499,15 +835,31 @@ def _expand_head_brace_candidates(token: _PosixToken, limit: int = 64) -> List[s
         changed = False
         for item in results:
             match = re.search(r"\{([^{}\s]*,[^{}\s]*)\}", item)
-            if not match:
-                next_results.append(item)
+            if match:
+                changed = True
+                prefix, suffix = item[:match.start()], item[match.end():]
+                for alt in match.group(1).split(","):
+                    next_results.append(prefix + alt + suffix)
+                    if len(next_results) >= limit:
+                        return next_results
                 continue
-            changed = True
-            prefix, suffix = item[:match.start()], item[match.end():]
-            for alt in match.group(1).split(","):
-                next_results.append(prefix + alt + suffix)
-                if len(next_results) >= limit:
-                    return next_results
+            rmatch = re.search(r"\{([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?\}", item)
+            if rmatch:
+                changed = True
+                prefix, suffix = item[:rmatch.start()], item[rmatch.end():]
+                start_ord = ord(rmatch.group(1))
+                end_ord = ord(rmatch.group(2))
+                raw_step = int(rmatch.group(3)) if rmatch.group(3) else 1
+                step = abs(raw_step) or 1
+                if start_ord > end_ord:
+                    step = -step
+                stop_ord = end_ord + (1 if step > 0 else -1)
+                for code in range(start_ord, stop_ord, step):
+                    next_results.append(prefix + chr(code) + suffix)
+                    if len(next_results) >= limit:
+                        return next_results
+                continue
+            next_results.append(item)
         results = next_results
         if not changed:
             break
@@ -1393,6 +1745,12 @@ def _posix_lex(cmd: str) -> List[_PosixToken]:
         if ch in ws:
             i += 1
             continue
+        if ch == "\\" and i + 1 < n and cmd[i + 1] == "\n":
+            # POSIX unquoted backslash-LF line continuation removes both bytes
+            # without starting a token. Raw CRLF (`\\\r\n`) is intentionally
+            # not folded here so Linux Bash escaping of `\r` stays exact.
+            i += 2
+            continue
         if ch in ";\n":
             tokens.append(_PosixToken(ch, is_separator=True,
                                       leading_unquoted=True, trailing_unquoted=True))
@@ -1410,11 +1768,20 @@ def _posix_lex(cmd: str) -> List[_PosixToken]:
             continue
         chars: List[str] = []
         unquoted: List[bool] = []
+        saw_quote = False
         while i < n:
             c = cmd[i]
             if c in ws or c in ";&|\n":
                 break
+            if c == "$" and i + 1 < n and cmd[i + 1] == "'":
+                saw_quote = True
+                decoded, i = _decode_ansi_c_quote(cmd, i + 1)
+                for dc in decoded:
+                    chars.append(dc)
+                    unquoted.append(False)
+                continue
             if c == "'":
+                saw_quote = True
                 i += 1
                 closed = False
                 while i < n:
@@ -1429,10 +1796,15 @@ def _posix_lex(cmd: str) -> List[_PosixToken]:
                     raise ValueError("No closing quotation")
                 continue
             if c == '"':
+                saw_quote = True
                 i += 1
                 closed = False
                 while i < n:
                     if cmd[i] == "\\":
+                        if i + 1 < n and cmd[i + 1] == "\n":
+                            # POSIX double-quoted backslash-LF line continuation.
+                            i += 2
+                            continue
                         if i + 1 < n and cmd[i + 1] in ('"', "\\"):
                             chars.append(cmd[i + 1])
                             unquoted.append(False)
@@ -1454,6 +1826,9 @@ def _posix_lex(cmd: str) -> List[_PosixToken]:
                 continue
             if c == "\\":
                 if i + 1 < n:
+                    if cmd[i + 1] == "\n":
+                        i += 2
+                        continue
                     chars.append(cmd[i + 1])
                     unquoted.append(False)
                     i += 2
@@ -1463,6 +1838,8 @@ def _posix_lex(cmd: str) -> List[_PosixToken]:
             chars.append(c)
             unquoted.append(True)
             i += 1
+        if not chars and not saw_quote:
+            continue
         tokens.append(_PosixToken(
             value="".join(chars),
             is_separator=False,
@@ -1536,6 +1913,7 @@ def _mask_code_strings(code: str) -> str:
             j = i + 1
             buf = ["`"]
             closed = False
+            saw_interp = False
             while j < n:
                 if code[j] == "\\" and j + 1 < n:
                     j += 2
@@ -1546,6 +1924,7 @@ def _mask_code_strings(code: str) -> str:
                     closed = True
                     break
                 if code[j:j + 2] == "${":
+                    saw_interp = True
                     depth = 1
                     expr_start = j + 2
                     k = expr_start
@@ -1576,7 +1955,11 @@ def _mask_code_strings(code: str) -> str:
             if not closed:
                 out.append(code[i:])
                 break
-            out.append("".join(buf))
+            inner = code[i + 1:j - 1]
+            if not saw_interp and inner in _KEEP_MODULE_STRINGS:
+                out.append(code[i:j])
+            else:
+                out.append("".join(buf))
             i = j
             continue
         out.append(ch)
@@ -1597,11 +1980,11 @@ def _script_interpreter_kind(token: str) -> Optional[str]:
     return None
 
 
-_PERL_BARE_UNLINK_RE = re.compile(
-    r"(?<![\w.])unlink(?:\s*\(|\s+(?:['\"$@%]|q[qwx]?\W))"
+_PERL_BARE_DELETE_RE = re.compile(
+    r"(?<![\w.])(?:unlink|rmdir)(?:\s*\(|\s*['\"]|\s+(?:[$@%]|q[qwx]?\W))"
 )
 _NODE_DESTRUCTURED_FS_RE = re.compile(
-    r"\{([^}]*)\}\s*=\s*require\s*\(\s*['\"](?:node:)?fs(?:/promises)?['\"]\s*\)(?:\s*\.\s*promises)?",
+    r"\{([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*['\"`](?:node:)?fs(?:/promises)?['\"`]\s*\)(?:\s*\.\s*promises)?",
     re.DOTALL,
 )
 _NODE_ESM_FS_RE = re.compile(
@@ -1611,6 +1994,17 @@ _NODE_ESM_FS_RE = re.compile(
 _NODE_FS_DELETE_NAMES = frozenset({
     "rm", "rmSync", "unlink", "unlinkSync", "rmdir", "rmdirSync",
 })
+
+
+def _callable_expr_re(name: str, *, allow_dollar: bool = False) -> str:
+    """Match `name(`, `(name)(`, or `((name))(` without matching `.name(`."""
+    esc = re.escape(name)
+    neg = r"(?<![\w.$])" if allow_dollar else r"(?<![\w.])"
+    return (
+        neg
+        + r"(?:\(\s*\(\s*" + esc + r"\s*\)\s*\)|\(\s*" + esc + r"\s*\)|" + esc + r")"
+        + r"\s*\("
+    )
 
 
 def _from_import_bindings(code: str, module: str) -> List[Tuple[str, str]]:
@@ -1637,17 +2031,23 @@ def _from_import_bindings(code: str, module: str) -> List[Tuple[str, str]]:
 
 
 def _python_imported_delete(code: str, masked: str) -> bool:
-    """Catch `from os import remove; remove(...)` and `import os as o; o.remove`."""
+    """Catch imported, aliased, parenthesized, spaced, and star-imported os deletes."""
     delete_names = {"remove", "unlink", "rmdir", "removedirs"}
-    for alias, src in _from_import_bindings(code, "os"):
-        if src not in delete_names:
-            continue
-        if re.search(r"(?<![\w.])" + re.escape(alias) + r"\s*\(", masked):
+    bound_aliases: List[str] = [
+        alias for alias, src in _from_import_bindings(code, "os")
+        if src in delete_names
+    ]
+    if re.search(r"\bfrom\s+os\s+import\s+\*", code):
+        bound_aliases.extend(sorted(delete_names))
+    for alias in bound_aliases:
+        if re.search(_callable_expr_re(alias), masked):
             return True
     for match in re.finditer(r"(?:\bimport\s+[^#\n;]*?\b|,\s*)os\s+as\s+([A-Za-z_]\w*)", code):
         alias = match.group(1)
+        esc = re.escape(alias)
         if re.search(
-            r"\b" + re.escape(alias) + r"\.(?:remove|unlink|rmdir|removedirs)\s*\(",
+            r"(?<![\w.])(?:\(\s*" + esc + r"\s*\)|" + esc + r")"
+            r"\s*\.\s*(?:remove|unlink|rmdir|removedirs)\s*\(",
             masked,
         ):
             return True
@@ -1684,10 +2084,10 @@ def _node_imported_fs_delete(code: str, masked: str) -> bool:
                 bindings.append((alias, src))
     for alias, src in bindings:
         if src in _NODE_FS_DELETE_NAMES:
-            if re.search(r"(?<![\w.$])" + re.escape(alias) + r"\s*\(", masked):
+            if re.search(_callable_expr_re(alias, allow_dollar=True), masked):
                 return True
-    if re.search(r"""require\s*\(\s*['"](?:node:)?fs(?:/promises)?['"]\s*\)""", code):
-        if re.search(r"(?<![\w.$])(?:rmSync|unlinkSync|rmdirSync)\s*\(", masked):
+    if re.search(r"""(?:require|import)\s*\(\s*['"`](?:node:)?fs(?:/promises)?['"`]\s*\)""", code):
+        if re.search(r"(?<![\w.$])(?:\(\s*)?(?:rmSync|unlinkSync|rmdirSync)(?:\s*\))?\s*\(", masked):
             return True
     return False
 
@@ -1707,7 +2107,7 @@ def _inline_script_smell(code: str, kind: Optional[str] = None) -> bool:
         return True
     if kind in (None, "node") and _node_imported_fs_delete(code, masked):
         return True
-    if kind in (None, "eval_e") and _PERL_BARE_UNLINK_RE.search(masked):
+    if kind in (None, "eval_e") and _PERL_BARE_DELETE_RE.search(masked):
         return True
     return False
 
@@ -1942,7 +2342,7 @@ def _heredoc_interpreter_specs(cmd: str) -> List[OpSpec]:
         if not words:
             continue
         head = _portable_command_name(words[0], casefold=True)
-        if head in INTERPRETER_CMDS and DESTRUCTIVE_SMELL_RE.search(body):
+        if head in INTERPRETER_CMDS and _matches_destructive_smell(body):
             spec = OpSpec(op=head, kind=KIND_UNKNOWN, undeterminable=True)
             spec.note("heredoc shell execution with destructive smell")
             specs.append(spec)
@@ -1980,11 +2380,11 @@ def _classify_posix(cmd: str) -> Tuple[List[OpSpec], Optional[str]]:
     # destructive command hidden in substitution, or piped as program text
     # to an interpreter, has no safely enumerable target set.
     if (_has_active_shell_substitution(text)
-            and DESTRUCTIVE_SMELL_RE.search(text)):
+            and _matches_destructive_smell(text)):
         return [_unknown_op(
             "destructive command inside shell substitution")], None
     if (re.search(r"\|\s*(?:/[^\s|;&]+/)?(?:sh|bash|zsh|ksh)\b", text)
-            and DESTRUCTIVE_SMELL_RE.search(text)):
+            and _matches_destructive_smell(text)):
         return [_unknown_op("shell program arrives via stdin")], None
     piped_inline = _piped_inline_script_spec(tokens)
     if piped_inline is not None:
@@ -2036,7 +2436,7 @@ def _classify_posix(cmd: str) -> Tuple[List[OpSpec], Optional[str]]:
 
         if head in INTERPRETER_CMDS:
             inner = " ".join(seg[1:])
-            if DESTRUCTIVE_SMELL_RE.search(inner):
+            if _matches_destructive_smell(inner):
                 spec = OpSpec(op=head, kind=KIND_UNKNOWN, undeterminable=True,
                               targets=[inner[:200]])
                 spec.note("indirect shell execution with destructive smell")

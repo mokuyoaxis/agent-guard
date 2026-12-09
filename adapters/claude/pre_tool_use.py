@@ -54,8 +54,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(_HERE))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from core.classifier import (  # noqa: E402
-    DESTRUCTIVE_PREFILTER_RE, DESTRUCTIVE_PREFILTER_RE_WINDOWS)
+from core.classifier import matches_destructive_prefilter  # noqa: E402
 from core.dialects import DIALECT_POSIX, resolve_dialect  # noqa: E402
 
 # Payload keys checked (in order) for a dialect selector. Claude Code does
@@ -181,9 +180,7 @@ def main(ask_is_block: bool = False, strict_payload: bool = True) -> int:
     # never configured a dialect (default posix), or it would execute with
     # no verdict and no audit record. Selecting the lexer by dialect stays
     # the core's job - deciding whether to look at all does not.
-    if resolution.ok and not (
-            DESTRUCTIVE_PREFILTER_RE.search(command)
-            or DESTRUCTIVE_PREFILTER_RE_WINDOWS.search(command)):
+    if resolution.ok and not matches_destructive_prefilter(command):
         return 0  # fast path: regex cost only
 
     env = dict(os.environ)

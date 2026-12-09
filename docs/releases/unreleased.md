@@ -2,7 +2,11 @@
 
 <a id="current-unreleased-scope"></a>
 
-No unreleased feature changes sit ahead of **[0.3.6](release-notes-0.3.6.md)** yet.
+The **[0.3.7 candidate](release-notes-0.3.7.md)** includes POSIX classification
+and target-path fixes, adapter prefilter alignment, and Exfil-guard improvements
+for environment reads, heredocs, dotenv templates, and truncated PEM blocks.
+The published maintenance history starts with **[0.3.6](release-notes-0.3.6.md)**.
+
 The next section ships in **[0.3.6](release-notes-0.3.6.md)** (absent from
 published `0.3.5`). Before registry installation, verify the exact
 [GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.6)

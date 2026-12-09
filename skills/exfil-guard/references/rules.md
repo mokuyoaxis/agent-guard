@@ -88,7 +88,7 @@ loosens a BLOCK.
 | `secret/stripe-key` | `sk_live_`/`rk_live_` (never `sk_test_`) | prefix + live mode |
 | `secret/pypi-token` | `pypi-` + 85+ base64url body characters, without a fixed maximum | documented vendor scanner shape |
 | `secret/jwt` | three base64url segments; header decodes to JSON with a nonempty ASCII string `alg` | **structural**, not just `a.b.c` |
-| `secret/private-key-block` | `-----BEGIN [X ]*PRIVATE KEY-----` … `-----END …`, or a truncated block with a private-key header plus a ≥24-char Base64 first body line (withholding all contiguous body lines and any partial `END` line; single-line header prose stays quiet) | delimiters or header + Base64 body; whole contiguous block withheld |
+| `secret/private-key-block` | `-----BEGIN [X ]*PRIVATE KEY-----` … `-----END …`, or a truncated block with a private-key header and at least 24 Base64 characters across contiguous body lines. Short trailing lines and partial `END` text are included. Header-only prose stays quiet. | Whole contiguous block withheld |
 | `secret/connection-password` | nonempty password between the first userinfo colon and final `@` in a `scheme://` authority | URI credential context; only password withheld |
 | `secret/npm-token` | `npm_` and 36 ASCII alphanumeric characters | fixed vendor format |
 | `secret/google-api-key` | `AIza` and 35 base64url characters | Google Cloud, Gemini and Firebase key shape |

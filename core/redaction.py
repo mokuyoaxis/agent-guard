@@ -270,20 +270,85 @@ _HTTP_BASIC_RE = re.compile(
     r"(?P<b64>[A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/=])", re.IGNORECASE | re.ASCII)
 _JWT_RE = re.compile(
     _TOKEN_START + r"eyJ[A-Za-z0-9_\-]{4,}\.[A-Za-z0-9_\-]{4,}\.[A-Za-z0-9_\-]{4,}")
+_PRIVATE_KEY_HEADER_RE = re.compile(
+    r"-----BEGIN[ \t]+(?:[A-Z0-9]+[ \t]+)*PRIVATE[ \t]+KEY-----"
+)
 _PRIVATE_KEY_RE = re.compile(
-    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?"
-    r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----",
+    r"-----BEGIN[ \t]+(?:[A-Z0-9]+[ \t]+)*PRIVATE[ \t]+KEY-----.*?"
+    r"-----END[ \t]+(?:[A-Z0-9]+[ \t]+)*PRIVATE[ \t]+KEY-----",
     re.DOTALL)
-# Trigger on a private-key header + >=24-char Base64 first line, then consume
-# every contiguous Base64 body line (including short final lines down to 1 char)
-# plus any partial END trailer so sanitization leaves no trailing key residue.
-_PRIVATE_KEY_TRUNCATED_RE = re.compile(
-    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[ \t]*\r?\n"
-    r"(?:(?:Proc-Type|DEK-Info):[^\r\n]*\r?\n)*"
-    r"(?:[ \t]*\r?\n)?"
-    r"[ \t]*[A-Za-z0-9+/=]{24,}"
-    r"(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/=]+(?=[ \t]*(?:\r?\n|$|[\"'}\]]|\.{3})))*"
-    r"(?:[ \t]*\r?\n[ \t]*-----END [^\r\n]*)?")
+_PEM_HEADER_META_OR_BLANK_RE = re.compile(
+    r"[ \t]*(?:(?:Proc-Type|DEK-Info):[^\r\n]*)?\r?\n"
+)
+_PEM_EOL_RE = re.compile(r"[ \t]*\r?\n")
+_PEM_B64_CHUNK_RE = re.compile(
+    r"[ \t]*(?P<b64>[A-Za-z0-9+/=]+)(?=[ \t]*(?:\r?\n|$|[\"'}\]]|\.{3}|-{5}))"
+)
+_PEM_PARTIAL_END_RE = re.compile(
+    r"(?:[ \t]*\r?\n)?[ \t]*-{5}(?:E(?:N(?:D[^\r\n\"'}\]]*)?)?)?"
+)
+
+
+def _detect_truncated_private_keys(
+    text: str,
+    full_pk_ranges: Sequence[Tuple[int, int]],
+) -> List[Tuple[int, int]]:
+    """Find truncated private-key blocks whose cumulative Base64 body is >= 24 chars.
+
+    Supports multi-line bodies starting with short lines, header+body on the same
+    line, multiple blank lines or Proc-Type/DEK-Info metadata lines, multi-space
+    headers (`BEGIN  PRIVATE KEY`), and partial END trailers (`-----EN`, `-----E`).
+    Header-only documentation lines with < 24 contiguous Base64 chars stay quiet.
+    """
+    ranges: List[Tuple[int, int]] = []
+    for header in _PRIVATE_KEY_HEADER_RE.finditer(text):
+        h_start, pos = header.span()
+        if any(fs <= h_start < fe for fs, fe in full_pk_ranges):
+            continue
+        b64_chars = 0
+        last_body_end = pos
+
+        # Optional Base64 body starting on the same line as the header.
+        same_line = _PEM_B64_CHUNK_RE.match(text, pos)
+        if same_line:
+            b64_chars += len(same_line.group("b64"))
+            last_body_end = same_line.end("b64")
+            pos = same_line.end()
+
+        # Advance past header line ending, if present (offset-based, zero slicing).
+        eol = _PEM_EOL_RE.match(text, pos)
+        if eol:
+            pos = eol.end()
+            # Skip any blank lines and RFC 1421 headers before the body starts.
+            if b64_chars == 0:
+                while True:
+                    meta = _PEM_HEADER_META_OR_BLANK_RE.match(text, pos)
+                    if not meta:
+                        break
+                    pos = meta.end()
+            # Consume contiguous Base64 body lines of any length >= 1.
+            while pos < len(text):
+                line_b64 = _PEM_B64_CHUNK_RE.match(text, pos)
+                if not line_b64:
+                    break
+                b64_chars += len(line_b64.group("b64"))
+                last_body_end = line_b64.end("b64")
+                pos = line_b64.end()
+                nxt_eol = _PEM_EOL_RE.match(text, pos)
+                if not nxt_eol:
+                    break
+                pos = nxt_eol.end()
+
+        if b64_chars < 24:
+            continue
+
+        end = last_body_end
+        partial_end = _PEM_PARTIAL_END_RE.match(text, last_body_end)
+        if partial_end:
+            end = partial_end.end()
+        if not any(fs <= h_start and end <= fe for fs, fe in full_pk_ranges):
+            ranges.append((h_start, end))
+    return ranges
 # URI userinfo is an explicit credential context (RFC 3986 section 3.2.1).
 # Work on original coordinates instead of urlsplit: URL parsers normalize
 # input and cannot provide exact offsets for a serialized JSON payload.
@@ -997,11 +1062,14 @@ def detect_secrets(text: str, channel: str = "") -> List[SpanSpec]:
         full_pk_ranges.append(match.span())
         add(match, RULE_PRIVATE_KEY_BLOCK,
             ["whole block withheld; header/trailer identify it unambiguously"])
-    for match in _PRIVATE_KEY_TRUNCATED_RE.finditer(text):
-        start, end = match.span()
-        if not any(fs <= start and end <= fe for fs, fe in full_pk_ranges):
-            add(match, RULE_PRIVATE_KEY_BLOCK,
-                ["truncated private key block withheld; header + base64 body identified"])
+    for start, end in _detect_truncated_private_keys(text, full_pk_ranges):
+        raw = text[start:end]
+        if not is_placeholder(raw):
+            spans.append(SpanSpec(
+                raw=raw, start=start, end=end, rule_id=RULE_PRIVATE_KEY_BLOCK,
+                family=FAMILY_SECRET, confidence=CONFIDENCE_DETERMINISTIC,
+                context=_note_context(text, start), channel=channel,
+                notes=["truncated private key block withheld; header + base64 body identified"]))
     for match in _OPENAI_RE.finditer(text):
         add(match, RULE_OPENAI_KEY, ["vendor prefix + length + charset"])
     for match in _GITHUB_RE.finditer(text):
@@ -1543,6 +1611,9 @@ def max_scan_bytes() -> int:
 # regexes below only find them in a read position.
 _STORE_NAME_ALT = "|".join(re.escape(n) for n in
                            sorted(SECRET_STORE_NAMES, key=len, reverse=True))
+_NON_DOTENV_STORE_NAME_ALT = "|".join(
+    re.escape(n) for n in sorted(SECRET_STORE_NAMES - {".env"}, key=len, reverse=True)
+)
 _STORE_SUFFIX_ALT = "|".join(re.escape(s.lstrip(".")) for s in
                              sorted(SECRET_STORE_SUFFIXES, key=len,
                                     reverse=True))
@@ -1554,6 +1625,14 @@ _STORE_SUFFIX_ALT = "|".join(re.escape(s.lstrip(".")) for s in
 # the positions a file name really appears in.
 SECRET_STORE_RE = re.compile(
     r"(?<![.\w])(?:[\w@~$%{}-]*[\\/])?(?:" + _STORE_NAME_ALT + r")"
+    r"(?![\w-]|\.[A-Za-z])"
+    r"|(?<![.\w])[\w@~$%{}-]*(?:[\\/][\w.-]+)*\.(?:"
+    + _STORE_SUFFIX_ALT + r")(?![\w])")
+# Non-dotenv secret stores used after quote/shell-aware dotenv checks so a
+# reconstructed exact template (e.g. `cat .env''.example`) is not re-flagged
+# on its raw `.env` prefix.
+_NON_DOTENV_SECRET_STORE_RE = re.compile(
+    r"(?<![.\w])(?:[\w@~$%{}-]*[\\/])?(?:" + _NON_DOTENV_STORE_NAME_ALT + r")"
     r"(?![\w-]|\.[A-Za-z])"
     r"|(?<![.\w])[\w@~$%{}-]*(?:[\\/][\w.-]+)*\.(?:"
     + _STORE_SUFFIX_ALT + r")(?![\w])")
@@ -1589,13 +1668,929 @@ def _secret_bearing_name(name: str, *, explicit_environment: bool = False) -> bo
             and any(part in _SECRET_NAME_COMPONENTS for part in components))
 
 
+_BASH_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*\Z", re.DOTALL)
+
+
+def _lex_bash_segments(text: str) -> List[List[Tuple[str, int, int]]]:
+    """Tokenize a POSIX shell command into command segments of `(word, start, end)`.
+
+    Splits on unquoted command boundaries (`;`, `&`, `|`, `\\n`, `(`, `)`, backtick,
+    and `$(`) and drops redirection operators and their targets so trailing
+    redirections (`env -u PATH > out`) are not mistaken for subcommands.
+    """
+    segments: List[List[Tuple[str, int, int]]] = []
+    current: List[Tuple[str, int, int]] = []
+    skip_next_word = False
+    n = len(text)
+    i = 0
+
+    def flush() -> None:
+        nonlocal current, skip_next_word
+        if current:
+            segments.append(current)
+            current = []
+        skip_next_word = False
+
+    while i < n:
+        ch = text[i]
+        if ch in " \t\r":
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n and text[i + 1] == "\n":
+            i += 2
+            continue
+        if ch == "#":
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl
+            continue
+        if ch in ";|\n()`":
+            flush()
+            i += 1
+            continue
+        if ch == "&":
+            if i + 1 < n and text[i + 1] == ">":
+                i += 2
+                if i < n and text[i] == ">":
+                    i += 1
+                skip_next_word = True
+                continue
+            flush()
+            i += 2 if (i + 1 < n and text[i + 1] == "&") else 1
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            flush()
+            i += 2
+            continue
+        if ch in "<>":
+            i += 1
+            if i < n and text[i] in "<>&-":
+                dup = text[i]
+                i += 1
+                if dup == "&":
+                    while i < n and (text[i].isdigit() or text[i] == "-"):
+                        i += 1
+                    continue
+            skip_next_word = True
+            continue
+        # Handle fd-prefixed redirections like `2>/dev/null` or `2>&1`.
+        j = i
+        while j < n and text[j].isdigit():
+            j += 1
+        if j > i and j < n and text[j] in "<>":
+            i = j
+            continue
+        start = i
+        buf: List[str] = []
+        while i < n:
+            c = text[i]
+            if c in _BASH_WORD_SEP:
+                break
+            if c == "`":
+                bt_start = i
+                i += 1
+                while i < n and text[i] != "`":
+                    if text[i] == "\\":
+                        if i + 1 >= n:
+                            raise ValueError("unclosed backtick")
+                        i += 2
+                    else:
+                        i += 1
+                if i >= n:
+                    raise ValueError("unclosed backtick")
+                i += 1
+                buf.append(text[bt_start:i])
+                continue
+            if c == "$" and i + 1 < n:
+                nxt = text[i + 1]
+                if nxt == "(":
+                    sub, i = _consume_attached_cmdsub(text, i)
+                    buf.append(sub)
+                    continue
+                if nxt == "'":
+                    decoded, i = _decode_ansi_c_single_quote(text, i + 1)
+                    buf.append(decoded)
+                    continue
+                if nxt == '"':
+                    i += 1
+                    continue
+            if c == "'":
+                close = text.find("'", i + 1)
+                if close < 0:
+                    raise ValueError("unclosed single quote")
+                buf.append(text[i + 1:close])
+                i = close + 1
+                continue
+            if c == '"':
+                i += 1
+                while True:
+                    if i >= n:
+                        raise ValueError("unclosed double quote")
+                    c2 = text[i]
+                    if c2 == '"':
+                        i += 1
+                        break
+                    if c2 == "\\":
+                        if i + 1 >= n:
+                            raise ValueError("unclosed double quote")
+                        nxt = text[i + 1]
+                        if nxt == "\n":
+                            i += 2
+                        elif nxt in ('"', "\\", "$", "`"):
+                            buf.append(nxt)
+                            i += 2
+                        else:
+                            buf.append("\\")
+                            buf.append(nxt)
+                            i += 2
+                    else:
+                        buf.append(c2)
+                        i += 1
+                continue
+            if c == "\\":
+                if i + 1 >= n:
+                    raise ValueError("No escaped character")
+                if text[i + 1] == "\n":
+                    i += 2
+                    continue
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            buf.append(c)
+            i += 1
+        word = "".join(buf)
+        if skip_next_word:
+            skip_next_word = False
+        else:
+            current.append((word, start, i))
+    flush()
+    return segments
+
+
+def _consume_wrapper_options(
+    tokens: List[Tuple[str, int, int]],
+    no_arg: Set[str],
+    with_arg: Set[str],
+    attached: Tuple[str, ...] = (),
+    long_equals: Tuple[str, ...] = (),
+    stop_options: Tuple[str, ...] = (),
+) -> Tuple[List[Tuple[str, int, int]], bool, bool]:
+    """Consume known wrapper options; returns `(rest, unknown_opt, stopped)`."""
+    rest = list(tokens)
+    while rest:
+        tok = rest[0][0]
+        if tok == "--":
+            return rest[1:], False, False
+        if tok in stop_options:
+            return [], False, True
+        if tok in no_arg:
+            rest.pop(0)
+            continue
+        if tok in with_arg:
+            if len(rest) < 2:
+                return [], True, False
+            rest = rest[2:]
+            continue
+        if any(tok.startswith(p) and len(tok) > len(p) for p in attached):
+            rest.pop(0)
+            continue
+        if any(tok.startswith(p + "=") for p in long_equals):
+            rest.pop(0)
+            continue
+        if tok.startswith("-") and tok != "-":
+            return rest, True, False
+        return rest, False, False
+    return rest, False, False
+
+
+def _parse_env_invocation(
+    tokens: List[Tuple[str, int, int]],
+) -> Tuple[str, List[Tuple[str, int, int]], Optional[str]]:
+    """Classify an `env` argument list into `dump`, `exec`, `benign`, or `split`.
+
+    - `dump`: invokes `env` with no subcommand and without clearing the
+      inherited environment (e.g. `env`, `env -0`, `env -u PATH`, `env FOO=1`).
+    - `exec`: runs a subcommand (returned in `rest`, e.g. `env -u PATH pytest -q`).
+    - `split`: passes `-S`/`--split-string` whose payload is inspected recursively.
+    - `benign`: `--help`/`--version`/`-i` with no subcommand or malformed arity.
+    """
+    rest = list(tokens)
+    cleared = False
+    while rest:
+        tok = rest[0][0]
+        if tok == "--":
+            rest.pop(0)
+            break
+        if _BASH_ENV_ASSIGN_RE.fullmatch(tok):
+            rest.pop(0)
+            continue
+        if tok in ("--help", "--version"):
+            return "benign", [], None
+        if tok in ("-", "-i", "--ignore-environment"):
+            cleared = True
+            rest.pop(0)
+            continue
+        if tok in ("-0", "--null", "-v", "--debug"):
+            rest.pop(0)
+            continue
+        if tok in ("-u", "--unset", "-C", "--chdir"):
+            if len(rest) < 2:
+                return "benign", [], None
+            rest = rest[2:]
+            continue
+        if tok in ("-S", "--split-string"):
+            if len(rest) < 2:
+                return "benign", [], None
+            return "split", rest[2:], rest[1][0]
+        if tok.startswith(("--unset=", "--chdir=")):
+            rest.pop(0)
+            continue
+        if tok.startswith("--split-string="):
+            return "split", rest[1:], tok.split("=", 1)[1]
+        if tok.startswith("-S") and len(tok) > 2:
+            return "split", rest[1:], tok[2:]
+        if tok.startswith("-") and not tok.startswith("--") and len(tok) > 1:
+            # Handle bundled short flags such as `-0u PATH` or `-uPATH`.
+            flags = tok[1:]
+            idx = 0
+            consumed_arg = False
+            unknown = False
+            while idx < len(flags):
+                ch = flags[idx]
+                if ch == "i":
+                    cleared = True
+                    idx += 1
+                elif ch in ("0", "v"):
+                    idx += 1
+                elif ch in ("u", "C"):
+                    if idx + 1 < len(flags):
+                        break
+                    if len(rest) < 2:
+                        return "benign", [], None
+                    consumed_arg = True
+                    break
+                elif ch == "S":
+                    if idx + 1 < len(flags):
+                        return "split", rest[1:], flags[idx + 1:]
+                    if len(rest) < 2:
+                        return "benign", [], None
+                    return "split", rest[2:], rest[1][0]
+                else:
+                    unknown = True
+                    break
+            if unknown:
+                return "benign", [], None
+            rest = rest[2:] if consumed_arg else rest[1:]
+            continue
+        if tok.startswith("-"):
+            return "benign", [], None
+        break
+    # Phase 2: GNU env still parses NAME=VALUE operands after `--` (including
+    # names starting with `-`, such as `env -- -x=1`) before any real subcommand.
+    while rest and "=" in rest[0][0] and not rest[0][0].startswith("="):
+        rest.pop(0)
+    if rest:
+        return "exec", rest, None
+    return ("benign" if cleared else "dump"), [], None
+
+
+def _unwrap_single_wrapper(
+    head: str,
+    rest: List[Tuple[str, int, int]],
+) -> Optional[List[Tuple[str, int, int]]]:
+    """Unwrap one supported command wrapper, returning remaining tokens or None."""
+    unknown = False
+    stopped = False
+    if head == "sudo":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest,
+            {"-A", "-b", "-E", "-H", "-k", "-n", "-P", "-S",
+             "--background", "--non-interactive", "--preserve-env",
+             "--remove-timestamp", "--reset-timestamp", "--stdin"},
+            {"-C", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-u",
+             "--chdir", "--close-from", "--group", "--host", "--prompt",
+             "--role", "--type", "--user"},
+            attached=("-C", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-u"),
+            long_equals=("--chdir", "--close-from", "--group", "--host",
+                         "--prompt", "--role", "--type", "--user"),
+            stop_options=("-e", "--edit", "-K", "-V", "-v",
+                          "--help", "--validate", "--version"),
+        )
+    elif head == "nice":
+        if rest and re.fullmatch(r"-[0-9]+", rest[0][0]):
+            rest = rest[1:]
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest, set(), {"-n", "--adjustment"},
+            attached=("-n",), long_equals=("--adjustment",),
+            stop_options=("--help", "--version"),
+        )
+    elif head == "nohup":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest, set(), set(), stop_options=("--help", "--version"),
+        )
+    elif head == "command":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest, {"-p"}, set(), stop_options=("-v", "-V"),
+        )
+    elif head == "time":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest,
+            {"-a", "-p", "-v", "--append", "--portability", "--verbose"},
+            {"-f", "-o", "--format", "--output"},
+            attached=("-f", "-o"), long_equals=("--format", "--output"),
+            stop_options=("--help", "--version"),
+        )
+    elif head == "stdbuf":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest, set(),
+            {"-i", "-o", "-e", "--input", "--output", "--error"},
+            attached=("-i", "-o", "-e"),
+            long_equals=("--input", "--output", "--error"),
+            stop_options=("--help", "--version"),
+        )
+    elif head == "timeout":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest,
+            {"-v", "--verbose", "--preserve-status", "--foreground"},
+            {"-k", "--kill-after", "-s", "--signal"},
+            attached=("-k", "-s"),
+            long_equals=("--kill-after", "--signal"),
+            stop_options=("--help", "--version"),
+        )
+        if not unknown and not stopped:
+            if not rest:
+                return None
+            rest = rest[1:]  # duration positional argument
+    elif head == "ionice":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest,
+            {"-t", "--ignore"},
+            {"-c", "--class", "-n", "--classdata", "-p", "--pid",
+             "-P", "--pgid", "-u", "--uid"},
+            attached=("-c", "-n", "-p", "-P", "-u"),
+            long_equals=("--class", "--classdata", "--pid", "--pgid", "--uid"),
+            stop_options=("-h", "--help", "-V", "--version"),
+        )
+    elif head == "setsid":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest,
+            {"-c", "--ctty", "-f", "--fork", "-w", "--wait"},
+            set(),
+            stop_options=("-h", "--help", "-V", "--version"),
+        )
+    elif head == "exec":
+        rest, unknown, stopped = _consume_wrapper_options(
+            rest, {"-c", "-l"}, {"-a"}, attached=("-a",),
+        )
+    else:
+        return None
+    if unknown or stopped:
+        return None
+    return rest
+
+
+def _extract_unquoted_heredoc_cmdsubs(body: str) -> List[str]:
+    """Extract active `$(...)` and backtick command substitutions from an unquoted heredoc."""
+    subs: List[str] = []
+    n = len(body)
+    i = 0
+    while i < n:
+        ch = body[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and body[i + 1] == "(":
+            try:
+                raw, nxt = _consume_attached_cmdsub(body, i)
+            except ValueError:
+                subs.append(body[i + 2:])
+                break
+            subs.append(raw[2:-1])
+            i = nxt
+            continue
+        if ch == "`":
+            j = i + 1
+            buf: List[str] = []
+            while j < n and body[j] != "`":
+                if body[j] == "\\" and j + 1 < n:
+                    if body[j + 1] in ("$", "`", "\\"):
+                        buf.append(body[j + 1])
+                    else:
+                        buf.append("\\")
+                        buf.append(body[j + 1])
+                    j += 2
+                else:
+                    buf.append(body[j])
+                    j += 1
+            subs.append("".join(buf))
+            i = j + 1 if j < n else n
+            continue
+        i += 1
+    return subs
+
+
+def _shell_segment_reads_stdin_as_code(segment_text: str, *, _depth: int = 0) -> bool:
+    """True when a command segment runs a POSIX shell reading commands from stdin.
+
+    Distinguishes direct stdin script execution (`bash`, `sh -e`, `bash -s`,
+    `bash -`, `bash /dev/stdin`, `sudo sh`) from fixed-script or file
+    invocations that only pass stdin as data (`bash -c 'cat'`, `sh script.sh`).
+    A `-c` script that itself runs a stdin-reading shell (`bash -c 'sh'`,
+    `bash -c 'eval "$(cat)"'`, `bash -c 'source /dev/stdin'`) still returns True.
+    """
+    try:
+        segs = _lex_bash_segments(segment_text)
+    except ValueError:
+        return True  # fail-closed when receiver command cannot be parsed safely
+    if not segs:
+        return False
+    tokens = list(segs[0])
+    while tokens and tokens[0][0] == "{":
+        tokens.pop(0)
+    while tokens:
+        while tokens and _BASH_ENV_ASSIGN_RE.fullmatch(tokens[0][0]):
+            tokens.pop(0)
+        if not tokens:
+            return False
+        head = os.path.basename(tokens[0][0])
+        rest = tokens[1:]
+        if head == "env":
+            kind, next_tokens, _ = _parse_env_invocation(rest)
+            if kind == "exec":
+                tokens = next_tokens
+                continue
+            return False
+        if head in ("source", "."):
+            return bool(rest and rest[0][0] in ("/dev/stdin", "/proc/self/fd/0"))
+        if head.lower() in _BASH_SUBSHELLS:
+            i = 0
+            force_stdin = False
+            while i < len(rest):
+                tok = rest[i][0]
+                if tok in ("--help", "--version"):
+                    return False
+                if tok == "--":
+                    i += 1
+                    break
+                if tok == "-":
+                    i += 1
+                    if i >= len(rest):
+                        return True
+                    break
+                if tok in ("-o", "+o", "--rcfile", "--init-file"):
+                    i += 2
+                    continue
+                if tok.startswith("--"):
+                    i += 1
+                    continue
+                if tok.startswith("-") and len(tok) > 1:
+                    flags = tok[1:]
+                    if "c" in flags:
+                        c_script = rest[i + 1][0] if i + 1 < len(rest) else ""
+                        if not c_script or _depth >= 3:
+                            return False
+                        if re.search(
+                            r"(?:^|[;&|()\s])(?:eval|source|\.)(?:\s|$)|/dev/stdin|/proc/self/fd/0",
+                            c_script,
+                        ):
+                            return True
+                        try:
+                            inner_segs = _lex_bash_segments(c_script)
+                        except ValueError:
+                            return True
+                        for inner_seg in inner_segs:
+                            s_start = inner_seg[0][1]
+                            s_end = inner_seg[-1][2]
+                            if _shell_segment_reads_stdin_as_code(
+                                c_script[s_start:s_end], _depth=_depth + 1
+                            ):
+                                return True
+                        return False
+                    if "s" in flags:
+                        force_stdin = True
+                    if flags.endswith("o"):
+                        i += 2
+                        continue
+                    i += 1
+                    continue
+                if tok.startswith("+") and len(tok) > 1:
+                    i += 2 if tok.endswith("o") else 1
+                    continue
+                break
+            if force_stdin or i >= len(rest):
+                return True
+            script_arg = rest[i][0]
+            return script_arg in ("-", "/dev/stdin", "/proc/self/fd/0")
+        unwrapped = _unwrap_single_wrapper(head, rest)
+        if unwrapped is None:
+            return False
+        tokens = unwrapped
+    return False
+
+
+def _heredoc_feeds_shell(header_line: str, op_start: int, op_end: int) -> bool:
+    """True when the command owning a heredoc (or any downstream pipe stage) executes stdin as shell code.
+
+    Fails closed (returns True) when quoting or pipeline structure in the
+    logical command header cannot be determined safely so heredoc bodies are
+    never mistakenly exempted from command scanning.
+    """
+    left = 0
+    right = len(header_line)
+    quote: Optional[str] = None  # None | "'" | '"' | "$'"
+    i = 0
+    n = len(header_line)
+    seps: List[Tuple[int, int, str]] = []
+    while i < n:
+        c = header_line[i]
+        if quote == "'":
+            if c == "'":
+                quote = None
+            i += 1
+            continue
+        if quote == "$'":
+            if c == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if c == "'":
+                quote = None
+            i += 1
+            continue
+        if quote == '"':
+            if c == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if c == '"':
+                quote = None
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if c == "$" and i + 1 < n and header_line[i + 1] == "'":
+            quote = "$'"
+            i += 2
+            continue
+        if c == "'":
+            quote = "'"
+            i += 1
+            continue
+        if c == '"':
+            quote = '"'
+            i += 1
+            continue
+        if c in ";|&":
+            if i + 1 < n and header_line[i + 1] == c and c in "|&":
+                seps.append((i, i + 2, c + c))
+                i += 2
+            else:
+                seps.append((i, i + 1, c))
+                i += 1
+            continue
+        i += 1
+    if quote is not None:
+        return True  # unbalanced quote in command header -> fail closed
+    pipe_stages: List[Tuple[int, int]] = []
+    after_op_idx: Optional[int] = None
+    for idx, (s_start, s_end, tok) in enumerate(seps):
+        if s_end <= op_start:
+            left = s_end
+        elif s_start >= op_end:
+            right = s_start
+            if tok == "|":
+                after_op_idx = idx
+            break
+    owner_text = header_line[left:op_start] + " " + header_line[op_end:right]
+    if _shell_segment_reads_stdin_as_code(owner_text):
+        return True
+    if after_op_idx is not None:
+        cur_idx = after_op_idx
+        while cur_idx < len(seps) and seps[cur_idx][2] == "|":
+            stage_start = seps[cur_idx][1]
+            stage_end = seps[cur_idx + 1][0] if cur_idx + 1 < len(seps) else len(header_line)
+            pipe_stages.append((stage_start, stage_end))
+            cur_idx += 1
+        for stage_start, stage_end in pipe_stages:
+            stage_text = header_line[stage_start:stage_end]
+            if not stage_text.strip():
+                return True  # trailing pipe (`cat <<'EOF' |`) -> receiver continues on later line
+            if _shell_segment_reads_stdin_as_code(stage_text):
+                return True
+    return False
+
+
+def _parse_heredoc_op_at(
+    text: str,
+    op_start: int,
+    line_end: int,
+) -> Optional[Tuple[int, int, str, bool, bool]]:
+    """Parse one unquoted heredoc operator starting at `<<` within `[op_start, line_end)`."""
+    if op_start + 2 < line_end and text[op_start + 2] == "<":
+        return None  # here-string `<<<`, not a heredoc
+    j = op_start + 2
+    strip_tabs = False
+    if j < line_end and text[j] == "-":
+        strip_tabs = True
+        j += 1
+    while j < line_end and text[j] in " \t":
+        j += 1
+    if j >= line_end:
+        return None
+    delim_buf: List[str] = []
+    quoted = False
+    while j < line_end and text[j] not in _BASH_WORD_SEP:
+        dc = text[j]
+        if dc == "'":
+            quoted = True
+            close = text.find("'", j + 1, line_end)
+            if close < 0:
+                return None
+            delim_buf.append(text[j + 1:close])
+            j = close + 1
+        elif dc == '"':
+            quoted = True
+            j += 1
+            closed_dq = False
+            while j < line_end:
+                if text[j] == "\\" and j + 1 < line_end and text[j + 1] in ('"', "\\"):
+                    delim_buf.append(text[j + 1])
+                    j += 2
+                    continue
+                if text[j] == '"':
+                    j += 1
+                    closed_dq = True
+                    break
+                delim_buf.append(text[j])
+                j += 1
+            if not closed_dq:
+                return None
+        elif dc == "\\":
+            quoted = True
+            if j + 1 >= line_end:
+                return None
+            delim_buf.append(text[j + 1])
+            j += 2
+        else:
+            delim_buf.append(dc)
+            j += 1
+    delim = "".join(delim_buf)
+    if not delim:
+        return None
+    return op_start, j, delim, strip_tabs, quoted
+
+
+def _partition_bash_heredocs(
+    text: str,
+) -> Tuple[str, List[Tuple[str, int, int, bool, bool]]]:
+    """Separate confirmed heredoc bodies from a Bash command while preserving byte offsets.
+
+    Tracks POSIX single, double, and ANSI-C quote state across physical lines so
+    `<<EOF` inside a multi-line string literal is never mistaken for a heredoc.
+    Only masks a heredoc body when its closing delimiter line is confirmed; if a
+    delimiter is missing or structure is uncertain, subsequent command text is
+    left unmasked so downstream scanning never shrinks coverage.
+    """
+    if "<<" not in text:
+        return text, []
+    chars = list(text)
+    bodies: List[Tuple[str, int, int, bool, bool]] = []
+    n = len(text)
+    i = 0
+    quote: Optional[str] = None  # None | "'" | '"' | "$'"
+    cmd_start = 0
+    pending: List[Tuple[int, int, str, bool, bool]] = []
+
+    while i < n:
+        ch = text[i]
+        if quote == "'":
+            if ch == "'":
+                quote = None
+            i += 1
+            continue
+        if quote == "$'":
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == "'":
+                quote = None
+            i += 1
+            continue
+        if quote == '"':
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+            i += 1
+            continue
+
+        # Unquoted shell context.
+        if ch == "\\":
+            if i + 1 < n:
+                i += 2
+                continue
+            i += 1
+            continue
+        if ch == "#":
+            # Comment only begins at start of a word (preceded by start/sep/ws).
+            if i == 0 or text[i - 1] in _BASH_WORD_SEP:
+                nl = text.find("\n", i)
+                if nl < 0:
+                    break
+                i = nl
+                continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "'":
+            quote = "$'"
+            i += 2
+            continue
+        if ch == "'":
+            quote = "'"
+            i += 1
+            continue
+        if ch == '"':
+            quote = '"'
+            i += 1
+            continue
+        if ch == "<" and i + 1 < n and text[i + 1] == "<":
+            nl = text.find("\n", i)
+            line_end = n if nl < 0 else nl
+            parsed = _parse_heredoc_op_at(text, i, line_end)
+            if parsed is not None:
+                pending.append(parsed)
+                i = parsed[1]
+                continue
+            i += 3 if (i + 2 < n and text[i + 2] == "<") else 2
+            continue
+        if ch == "\n":
+            header_end = i
+            i += 1
+            if pending:
+                header_line = text[cmd_start:header_end]
+                body_cursor = i
+                all_confirmed = True
+                resolved: List[Tuple[int, int, int, int, int, bool, bool]] = []
+                for op_start, op_end, delim, strip_tabs, quoted in pending:
+                    body_start = body_cursor
+                    found_body_end: Optional[int] = None
+                    found_term_end: Optional[int] = None
+                    scan = body_cursor
+                    while scan <= n:
+                        nl = text.find("\n", scan)
+                        raw_line = text[scan:n if nl < 0 else nl]
+                        cmp_line = raw_line.rstrip("\r")
+                        if strip_tabs:
+                            cmp_line = cmp_line.lstrip("\t")
+                        next_pos = n if nl < 0 else nl + 1
+                        if cmp_line == delim:
+                            found_body_end = scan
+                            found_term_end = next_pos
+                            break
+                        if nl < 0:
+                            break
+                        scan = next_pos
+                    if found_body_end is None or found_term_end is None:
+                        all_confirmed = False
+                        break
+                    feeds_shell = _heredoc_feeds_shell(
+                        header_line, op_start - cmd_start, op_end - cmd_start
+                    )
+                    resolved.append((
+                        op_start, op_end, body_start, found_body_end,
+                        found_term_end, feeds_shell, quoted,
+                    ))
+                    body_cursor = found_term_end
+                if all_confirmed:
+                    for (
+                        op_start, op_end, body_start, body_end,
+                        term_end, feeds_shell, quoted,
+                    ) in resolved:
+                        for idx in range(op_start, op_end):
+                            chars[idx] = " "
+                        bodies.append((
+                            text[body_start:body_end], body_start, body_end,
+                            feeds_shell, quoted,
+                        ))
+                        for idx in range(body_start, term_end):
+                            if chars[idx] != "\n":
+                                chars[idx] = " "
+                    i = body_cursor
+                pending = []
+            cmd_start = i
+            continue
+        i += 1
+    return "".join(chars), bodies
+
+
+def _bash_env_dump_source(
+    text: str,
+    *,
+    _depth: int = 0,
+    _partitioned: Optional[Tuple[str, List[Tuple[str, int, int, bool, bool]]]] = None,
+) -> Optional[Tuple[str, int, int, str]]:
+    """Detect whole-environment dumps in a Bash command using lexical roles."""
+    stripped_text, heredocs = _partitioned if _partitioned is not None else _partition_bash_heredocs(text)
+    if _depth < 3:
+        for body, b_start, b_end, feeds_shell, quoted in heredocs:
+            if feeds_shell:
+                nested = _bash_env_dump_source(body, _depth=_depth + 1)
+                if nested is not None:
+                    return text[b_start:b_end], b_start, b_end, "environment expansion"
+            elif not quoted:
+                for sub_cmd in _extract_unquoted_heredoc_cmdsubs(body):
+                    nested = _bash_env_dump_source(sub_cmd, _depth=_depth + 1)
+                    if nested is not None:
+                        return text[b_start:b_end], b_start, b_end, "environment expansion"
+    try:
+        segments = _lex_bash_segments(stripped_text)
+    except ValueError:
+        return None
+    for seg in segments:
+        tokens = list(seg)
+        seg_start = tokens[0][1]
+        seg_end = tokens[-1][2]
+        while tokens:
+            while tokens and _BASH_ENV_ASSIGN_RE.fullmatch(tokens[0][0]):
+                tokens.pop(0)
+            if not tokens:
+                break
+            head = os.path.basename(tokens[0][0])
+            rest = tokens[1:]
+            if head == "env":
+                kind, next_tokens, split_payload = _parse_env_invocation(rest)
+                if kind == "dump":
+                    return text[seg_start:seg_end], seg_start, seg_end, "environment expansion"
+                if kind == "split" and split_payload and _depth < 3:
+                    nested = _bash_env_dump_source(split_payload, _depth=_depth + 1)
+                    if nested is not None:
+                        return text[seg_start:seg_end], seg_start, seg_end, "environment expansion"
+                if kind == "exec":
+                    tokens = next_tokens
+                    continue
+                break
+            if head == "printenv":
+                after_dd = False
+                stopped = False
+                has_var = False
+                for tok, _, _ in rest:
+                    if not after_dd and tok == "--":
+                        after_dd = True
+                        continue
+                    if not after_dd and tok in ("--help", "--version"):
+                        stopped = True
+                        break
+                    if not after_dd and tok in ("-0", "--null"):
+                        continue
+                    if not after_dd and tok.startswith("-") and tok != "-":
+                        stopped = True
+                        break
+                    has_var = True
+                    break
+                if not stopped and not has_var:
+                    return text[seg_start:seg_end], seg_start, seg_end, "environment expansion"
+                break
+            if head == "export":
+                if len(rest) == 1 and rest[0][0] == "-p":
+                    return text[seg_start:seg_end], seg_start, seg_end, "environment expansion"
+                break
+            if head == "set":
+                if not rest:
+                    return text[seg_start:seg_end], seg_start, seg_end, "environment expansion"
+                break
+            if head == "cat":
+                if any(tok == "/proc/self/environ" for tok, _, _ in rest):
+                    return text[seg_start:seg_end], seg_start, seg_end, "environment expansion"
+                break
+            if head.lower() in _BASH_SUBSHELLS and _depth < 3:
+                for idx, (tok, _, _) in enumerate(rest):
+                    if tok == "--":
+                        break
+                    if tok.startswith("-") and not tok.startswith("--") and "c" in tok[1:]:
+                        if idx + 1 < len(rest):
+                            nested = _bash_env_dump_source(rest[idx + 1][0], _depth=_depth + 1)
+                            if nested is not None:
+                                return text[seg_start:seg_end], seg_start, seg_end, "environment expansion"
+                        break
+                break
+            unwrapped = _unwrap_single_wrapper(head, rest)
+            if unwrapped is None:
+                break
+            tokens = unwrapped
+    return None
+
+
 def _secret_source_reference(text: str, *, bash=False, include_store_paths=True) -> Optional[Tuple[str, int, int, str]]:
     """(matched expression, start, end, reason) for a secret source, or None.
 
     The match is held in memory. The reason is used in public diagnostics
     and must be independent of the matched content.
     """
-    match = (_BASH_ENV_DUMP_RE if bash else ENV_DUMP_RE).search(text)
+    env_scan_text = text
+    if bash:
+        partitioned = _partition_bash_heredocs(text)
+        env_scan_text = partitioned[0]
+        env_hit = _bash_env_dump_source(text, _partitioned=partitioned)
+        if env_hit is not None:
+            return env_hit
+    match = (_BASH_ENV_DUMP_RE if bash else ENV_DUMP_RE).search(env_scan_text)
     if match:
         # Trim the pipe/whitespace the expansion regex uses to anchor the
         # read position: the fact is the command, not the separator.
@@ -1609,7 +2604,7 @@ def _secret_source_reference(text: str, *, bash=False, include_store_paths=True)
         dotenv_hit = _bash_dotenv_source(text) if bash else _text_dotenv_source(text)
         if dotenv_hit is not None:
             return dotenv_hit
-        match = SECRET_STORE_RE.search(text)
+        match = _NON_DOTENV_SECRET_STORE_RE.search(text)
         if match:
             return match.group(0), match.start(), match.end(), \
                 _SECRET_STORE_REFERENCE_REASON
