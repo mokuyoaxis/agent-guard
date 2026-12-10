@@ -583,10 +583,43 @@ connection state. Configuration being present does not prove a model actually
 called the tool or that all filesystem actions are covered. See the
 [official OpenAI MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?site_variant=chatgpt).
 
+### Kimi Code
+
+To opt in for a trusted project (or an isolated `KIMI_CODE_HOME`), merge this
+entry into `.kimi-code/mcp.json` (or `$KIMI_CODE_HOME/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "agent-guard": {
+      "command": "/absolute/path/to/agent-guard-mcp-venv/bin/python",
+      "args": [
+        "-B",
+        "/absolute/path/to/agent-guard/adapters/mcp/server.py",
+        "--workspace",
+        "/absolute/path/to/your-project"
+      ],
+      "deferred": true
+    }
+  }
+}
+```
+
+Project-scoped `.kimi-code/mcp.json` entries require workspace trust in Kimi
+Code before the server loads. In headless trials with Kimi Code `2.9.1`, its
+`kimi-for-coding` model, and published Agent Guard `0.3.7` on Linux ARM64, Kimi's
+tool selector loaded the allowlisted MCP tools with `"deferred": true`.
+On-demand loading requires a model with dynamic tool support. Keep
+`"enabledTools"` narrowed to the tools the task requires, and pass `--trash-root`
+when quarantine storage must stay outside the workspace. Registering MCP tools
+does not replace a native `PreToolUse` shell hook. See the
+[Kimi Code MCP documentation](https://moonshotai.github.io/kimi-code/en/customization/mcp.html#loading-tools-on-demand).
+
 These source-based examples were checked against official documentation on
-2026-10-28. The Cursor trial above and the Codex acceptance below record exact
-versions and selected MCP scenarios. Check the installed client's schema,
-approval flow, and connection state when setting up a project.
+2026-10-28 (Kimi Code on-demand loading checked on 2026-12-10). The Cursor,
+Kimi Code, and Codex trials record exact versions and selected MCP scenarios.
+Check the installed client's schema, approval flow, and connection state when
+setting up a project.
 
 The project-scoped entry was also exercised on 2026-11-13 with Codex 0.165.0,
 a stable SDK 2.3.0 environment and the ten-tool 0.3.0 development checkout. A fresh

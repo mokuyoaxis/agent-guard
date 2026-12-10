@@ -158,7 +158,10 @@ resuming a restore.
    journal and quarantine binding before proceeding.
 2. If the origin is occupied, report `origin_path` and `trash_path` and keep
    both versions. The operator can inspect them and decide where or when to
-   recover the older copy. An ordinary CLI restore that reports conflicts
+   recover the older copy. When stopping at a selective preview conflict, also
+   find the same `txid` with MCP `transactions` or CLI `restore list --json`.
+   Report the selected target's conflict status and the transaction's total
+   `restorable_items` separately. An ordinary CLI restore that reports conflicts
    without other errors exits `3`. Read its `conflicts` and `restored` fields
    to establish the outcome for each path.
 3. Restore the authorized selection when the preview is ready. After a
