@@ -82,6 +82,38 @@ jobs:
           npm install --prefix "$work" --offline --ignore-scripts --no-save --no-audit --no-fund "./$archive"
           python3 -IB "$GITHUB_WORKSPACE/tests/verify_selective_restore.py" "$archive"
 
+  dsh-candidate:
+    name: DSH ${{ matrix.version }} / native Delete-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["0.2.2-rc.5", "0.3.0-alpha.1"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Load the packed plugin in a clean profile and exercise native tools
+        env:
+          DSH_VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          npm install --prefix "$work/host" --ignore-scripts --no-audit --no-fund --save-exact "@deepseek-ai/dsh@$DSH_VERSION"
+          archive="$(npm pack --silent --ignore-scripts --pack-destination "$work")"
+          sha256sum "$work/$archive"
+          tar -xzf "$work/$archive" -C "$work"
+          python3 -IB tests/verify_dsh_candidate.py "$work" "$DSH_VERSION"
+
   dsh-adapter-smoke:
     name: DSH adapter runtime smoke
     runs-on: ubuntu-latest
