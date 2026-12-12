@@ -103,6 +103,24 @@ exit 4 means the result is inconclusive.
 `report` reads the stored report without rebuilding it. The evidence directory
 contains `run.json` and `report.json` with no fixture values.
 
+### Selective restore on Linux
+
+Can you recover `a.txt` without disturbing a newer `b.txt` or its recovery copy?
+The [selective restore example](examples/selective-restore/README.md) runs
+the installed CLI in three fresh Git workspaces. It also checks what happens
+when a new file already occupies the requested destination.
+
+From a checkout or package containing the example, use a new output directory:
+
+```sh
+python3 -IB docs/lab/examples/selective-restore/run.py --output-dir ../restore-run
+cat ../restore-run/summary.json
+```
+
+The standalone scorer evaluates task completion, collateral damage and conflict
+handling separately. It uses no model calls. These results are separate from
+the 13 lifecycle pairs. Keep the raw workspaces and receipts private.
+
 ### Snapshot calibration boundary
 
 `snapshot-positive` generates four non-secret, per-run markers in the current
