@@ -7,7 +7,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm 稳定版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.3.7.md"><img src="https://img.shields.io/badge/notes-0.3.7-5B6B7A" alt="0.3.7 说明"></a>
+  <a href="docs/releases/release-notes-0.3.8.md"><img src="https://img.shields.io/badge/notes-0.3.8-5B6B7A" alt="0.3.8 说明"></a>
 </p>
 
 <p align="center">
@@ -43,10 +43,10 @@ Core 与适配器构成上述模块的共享底座。若事故已经发生，可
 
 Core 需要 **Python 3.9+** 与 **Git**（示例默认使用 POSIX Shell）。可选本地 MCP 适配器需要 **Python 3.10+** 及单独安装的[固定版本 MCP SDK](docs/guides/mcp.md)。
 
-将当前稳定版 **`0.3.7`** 安装到长期保留的用户目录：
+确认 npm 上已有 **`0.3.8`** 后，将它安装到长期保留的用户目录：
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.7
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.8
 ```
 
 安装后的包根目录为 `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard`（请保留 `@mokuyoaxis/` 作用域）。也可以直接使用源码仓库：
@@ -56,13 +56,14 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-具体发行资产可在 [GitHub Release (`0.3.7`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.7) 与 [npm (`0.3.7`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.7) 查看。离线 tarball 安装、版本升级及扩展运行要求（如可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
+具体发行资产可在 [GitHub Release (`0.3.8`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.8) 与 [npm (`0.3.8`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.8) 查看。离线 tarball 安装、版本升级及扩展运行要求（如 DSH `0.2.2-rc.5`／`0.3.0-alpha.1` 默认删除实测 Node 24.22.3、可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
 
 <details>
-<summary>版本演进与可选通道（0.2.4 – 0.3.7）</summary>
+<summary>版本演进与可选通道（0.2.4 – 0.3.8）</summary>
 
 | 版本 | 核心变更 |
 |---|---|
+| **[0.3.8](docs/releases/release-notes-0.3.8.md)** | 将 DSH 默认删除适配器扩展至五个精确版本（新增 `0.2.2-rc.5` 与 `0.3.0-alpha.1`，Ubuntu 24.04／Node `24.22.3` 原包 CI 覆盖默认删除、opt-in `exfilBashGuard` 与持久化根会话回放；可选 `readResultGuard` 与正式 Lab 实采维持 `0.1.5-rc.1`／`0.2.0-rc.2`）；新增 Linux 独立 Guard-lab `selective-restore` 演练（17 项校准、独立判分器、安装包 CI）；DSH Lab 配对清单 2 显式锁定宿主／格式／解析器版本，修复同 step 重试回放顺序并补充离线实验 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符（如 `persist-credentials`）与独立密钥库名称；完善恢复冲突交接与 Kimi Code MCP 说明 |
 | **[0.3.7](docs/releases/release-notes-0.3.7.md)** | 对齐 Claude Code／Kimi Code／DSH 对 POSIX LF 续行、混合引号与命令头花括号的预筛。Delete-guard 保留 Shell 字面路径首尾空白，通过受支持的 ANSI-C 字节转义解析 UTF-8 文件名，拒绝依赖 locale 的 Unicode 转义，并覆盖更多 Python／Perl／Node 合法内联删除形态。Cleanup 选择及 MCP 删除／按路径恢复拒绝尾部带空白的目标。Exfil-guard 按命令包装与参数角色识别整环境读取，对齐 DSH Bash 预筛，区分普通数据与执行型 heredoc，在引号还原后保留精确 dotenv 模板豁免，并累计连续正文以脱敏识别到的截断 PEM 及残缺尾标 |
 | **[0.3.6](docs/releases/release-notes-0.3.6.md)** | 收紧 Delete-guard 分类（`git push` 短选项簇、`find -exec/-execdir/-ok/-okdir` 全删除动词、引号感知的无引号花括号展开、Python／Node／Perl 内联删除导入及 DSH／Claude／Kimi 快筛同步、`timeout`／`ionice`／`setsid` 包装器、末尾悬空转义失败关闭）与 Exfil-guard 密钥来源（整环境导出变体、按引号感知完整文件名统一 dotenv 模板豁免、截断 PEM 私钥整段脱敏），并明确 `[paths] ignore` 作用范围 |
 | **[0.3.5](docs/releases/release-notes-0.3.5.md)** | 修正 `skills/exfil-guard/SKILL.md` 中 `agent-guard-config-edit` 端口示例为 `--type number` 并补齐经复验的最小 `.agent-guard/config-edit-policy.json` 配置；明确 MCP `cleanup_discover` 根目录与子目录 `scopes` 用法并收紧 `cleanup_task_status` 在 `PARTIAL`／`UNKNOWN` 交接中的表述契约（区分 `unconfirmed` 与 `not_dispatched`、历史结果未知、回执范围缺失事务号、检查时目录可见），补充无 SDK 与真实 stdio 工具描述回归 |
@@ -172,7 +173,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 |---|---|---|---|---|
 | **Codex** | `0.165.0` | 已通过新批准 71 根批量、真实缓存任务及可选原生表单模型试次，隔离与恢复均由控制器独立核验 | 原生 Shell／编辑器拦截需另行建立证据；默认保持终端批准 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [早期试次](docs/guides/mcp.md#codex-01650-with-published-027) |
 | **Kimi Code** | `2.3.0` | 已完成普通及新批准 MCP 维护闭环 | 已实测当前源码下的根代理 Bash 原生拦截 → 计划保存 → 终端批准 → 原会话执行与独立恢复；Stop 与超时边界另记 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [接入指南](adapters/kimi-code/README.md) |
-| **DSH** | `0.2.0-rc.2` | 已通过修复原会话根后的启动及新批准 MCP 执行 | 源码版新增 `0.2.2-rc.5` 和 `0.3.0-alpha.1` 的默认删除适配。两版均通过 Ubuntu 原生验证，PRoot 实测缺少可用沙箱。 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [兼容契约](docs/design/dsh-compatibility.md) · [接入指南](adapters/dsh/README.md) |
+| **DSH** | `0.2.0-rc.2` | 已通过修复原会话根后的启动及新批准 MCP 执行 | `0.3.8` 新增 `0.2.2-rc.5` 与 `0.3.0-alpha.1` 的默认删除适配并在 Ubuntu（Node `24.22.3`）验证 opt-in `exfilBashGuard`；PRoot 实测缺少可用沙箱。可选读取脱敏与正式 Lab 实采维持 `0.1.5-rc.1`／`0.2.0-rc.2`。 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [兼容契约](docs/design/dsh-compatibility.md) · [接入指南](adapters/dsh/README.md) |
 | **Claude Code** | `2.1.311` / `2.1.270–273` | `2.1.311` 已连通并发现 10 个 MCP 工具；真实模型维护试次延期 | 原生 Bash hook 证据保留在 `2.1.270`／`2.1.273` 的脚本宿主运行中；`2.1.311` 新版 hook 尚未验证 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [接入指南](adapters/claude/README.md) |
 | **Cursor CLI** | `2026.11.22-e9042b2` | 正式 Agent Guard `0.3.3` 通过项目按需接入的本地 stdio MCP，实测指定项恢复及原位占用时的冲突处理 | 原生 Shell 和编辑器 Hook 待单独验证 | [项目 MCP 配置](docs/guides/mcp.md#cursor) |
 | **其他宿主** | — | 支持 Skill / CLI / MCP 协作式运行 | 参照[适配指南](adapters/INTEGRATION.md)完成本地接入，并实测确实阻塞危险调用后再声明原生拦截能力 | [适配指南](adapters/INTEGRATION.md) |
@@ -189,7 +190,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 | [威胁模型](docs/design/threat-model.md) | 同权限假设、攻击面与向内核隔离演进的路径 |
 | [兼容契约](docs/design/compatibility.md) | 适配器接口约定与版本兼容边界 |
 | [蓝队研究](docs/research/README.md) | 防守实验方法、去敏报告与零模型校准基线 |
-| [0.3.7 发布说明](docs/releases/release-notes-0.3.7.md) · [0.3.6 说明](docs/releases/release-notes-0.3.6.md) | 版本功能汇总、升级影响与验收范围 |
+| [0.3.8 发布说明](docs/releases/release-notes-0.3.8.md) · [0.3.7 说明](docs/releases/release-notes-0.3.7.md) | 版本功能汇总、升级影响与验收范围 |
 
 ## 参与贡献
 

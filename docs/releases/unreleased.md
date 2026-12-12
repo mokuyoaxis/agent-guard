@@ -2,11 +2,17 @@
 
 <a id="current-unreleased-scope"></a>
 
-The changes below sit on `main` ahead of **[0.3.7](release-notes-0.3.7.md)** and
-are not yet part of a published release. No new dependencies, CLI/MCP schema
-changes, or storage/policy migrations are introduced.
+No unreleased feature changes sit ahead of **[0.3.8](release-notes-0.3.8.md)**
+yet.
 
-## Post-0.3.7 maintenance and verification updates (unreleased)
+## Published maintenance history
+
+The next section ships in **[0.3.8](release-notes-0.3.8.md)** (absent from
+published `0.3.7`). Before registry installation, verify the exact
+[GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.8)
+and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.8).
+
+## DSH host admission, selective restore example, and Lab hardening (0.3.8)
 
 - **DSH `0.2.2-rc.5` and `0.3.0-alpha.1` default deletion admission:**
   Extends the exact default deletion adapter version list in `package.json` and
@@ -45,8 +51,6 @@ changes, or storage/policy migrations are introduced.
   (project/home config, workspace trust, and `"deferred": true` on-demand tool
   loading).
   [Recovery handoff](../guides/recovery-feedback.md#recovery-handoff) · [Kimi Code MCP](../guides/mcp.md#kimi-code)
-
-## Published maintenance history
 
 The next section ships in **[0.3.7](release-notes-0.3.7.md)** (absent from
 published `0.3.6`). Before registry installation, verify the exact

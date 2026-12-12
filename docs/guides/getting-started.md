@@ -10,14 +10,14 @@ Agent Guard 提供三条彼此独立的能力路径：**Delete-guard**（可恢�
 
 - **Core CLI & Skills:** Python `3.9+` and Git (examples assume a POSIX shell). No third-party Python packages required.
 - **Optional local MCP server:** Python `3.10+` and a separately installed [pinned MCP SDK](mcp.md) (`npm` does not install Python dependencies). MCP exposes explicit tools and does not intercept shell or editor calls that bypass them.
-- **Host-specific extras:** Optional DSH native read prototype requires Node 22; TOML `safe_view` and Kimi TOML configuration helpers require Python `3.11+`; `agent-guard-exfil-export` and `agent-guard-safe-read` / MCP `safe_read` require POSIX file-descriptor operations (`UNSUPPORTED_PLATFORM` on Windows); `agent-guard-config-edit` preview and apply require Linux with descriptor operations and `os.listxattr`/`os.getxattr` (`UNSUPPORTED_PLATFORM` on macOS and Windows). Windows Core unit coverage does not establish native Windows hook-bridge support.
+- **Host-specific extras:** DSH `0.2.2-rc.5` and `0.3.0-alpha.1` default deletion are tested on Node `24.22.3` (see [DSH compatibility](../design/dsh-compatibility.md)); optional DSH native read prototype requires Node 22; TOML `safe_view` and Kimi TOML configuration helpers require Python `3.11+`; `agent-guard-exfil-export` and `agent-guard-safe-read` / MCP `safe_read` require POSIX file-descriptor operations (`UNSUPPORTED_PLATFORM` on Windows); `agent-guard-config-edit` preview and apply require Linux with descriptor operations and `os.listxattr`/`os.getxattr` (`UNSUPPORTED_PLATFORM` on macOS and Windows). Windows Core unit coverage does not establish native Windows hook-bridge support.
 
-### Install `0.3.7` (current stable)
+### Install `0.3.8`
 
-Install into a fixed, user-owned directory so host hook and Skill paths remain stable across sessions:
+Check that [npm lists version `0.3.8`](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.8). Install into a fixed, user-owned directory so host hook and Skill paths remain stable across sessions:
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.7
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.8
 ```
 
 Your package root is `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard`. Keep the `@mokuyoaxis/` scope. You can also run directly from a source clone (keep in mind that `main` may include post-release changes described in [unreleased notes](../releases/unreleased.md)):
@@ -27,7 +27,7 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-Publication artifacts live on [GitHub Releases (`0.3.7`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.7) and [npm (`0.3.7`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.7).
+For the tarball, see [GitHub Releases (`0.3.8`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.8).
 
 <details>
 <summary>Offline tarballs, alternate channels & upgrade impacts</summary>
@@ -36,11 +36,12 @@ Publication artifacts live on [GitHub Releases (`0.3.7`)](https://github.com/mok
   ```sh
   npm install --offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund \
     --prefix /absolute/path/to/agent-guard-review \
-    /absolute/path/to/mokuyoaxis-agent-guard-0.3.7.tgz
+    /absolute/path/to/mokuyoaxis-agent-guard-0.3.8.tgz
   ```
   The package root is `/absolute/path/to/agent-guard-review/node_modules/@mokuyoaxis/agent-guard`.
 - **Opt-in channels:** Prerelease `@mokuyoaxis/agent-guard@0.2.5-rc3` ([GitHub](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.2.5-rc3) · [npm](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.2.5-rc3)) and stable quarantine backport `@mokuyoaxis/agent-guard@0.2.4-hotfix.1` remain explicitly selectable without altering `latest`.
-- **Upgrading from `0.3.6` or earlier:**
+- **Upgrading from `0.3.7` or earlier:**
+  - `0.3.8` expands the default DSH deletion adapter to five exact versions by adding `0.2.2-rc.5` and `0.3.0-alpha.1` (Ubuntu 24.04 / Node `24.22.3` native CI covering default deletion, opt-in `exfilBashGuard`, and persisted root-session replay; optional `readResultGuard` and formal Lab live capture stay on `0.1.5-rc.1` / `0.2.0-rc.2`), adds the standalone Linux Guard-lab `selective-restore` example, hardens DSH Lab pair schema v2 pinning and offline parser 4 (`MISSING_BASH_JOB_EVIDENCE`), refines Exfil-guard's hyphenated-identifier boundary (`persist-credentials`), and clarifies recovery conflict handoff and Kimi Code MCP setup. The release retains the existing CLI/MCP interfaces, dependencies, and storage/policy formats. Local doctor runtime fingerprints include `package.json`, so review a `DRIFTED` result before recording a new baseline.
   - `0.3.7` improves POSIX LF continuation handling and aligns Claude/Kimi/DSH prefilters for continuations, mixed quotes, and command-head braces. Shell classification preserves literal target whitespace, supports ANSI-C byte escapes for UTF-8 file names, rejects locale-dependent `\u`/`\U` escapes, and covers more valid Python/Perl/Node inline deletion forms. Cleanup selection, MCP deletion, and MCP selective restore reject targets ending in whitespace. Exfil-guard recognizes whole-environment reads by wrapper and argument role, aligns DSH Bash screening, distinguishes heredoc data from executed stdin, preserves exact dotenv template exemptions after quote reconstruction, and accumulates contiguous body lines to redact recognized truncated PEM blocks and partial closing markers. The release retains the existing CLI/MCP interfaces, dependencies, and storage/policy formats. Local doctor runtime fingerprints include `package.json`, so review a `DRIFTED` result before recording a new baseline.
   - `0.3.6` hardens Delete-guard classification (`git push` short-option clusters, all `find` delete actions, unquoted brace expansion, inline interpreter deletion imports, `timeout`/`ionice`/`setsid` wrappers, fail-closed trailing escapes) and Exfil-guard secret sources (whole-environment dump variants, complete-filename dotenv template exemption, full-body truncated PEM redaction). Some previously allowed adjacent spellings are now refused or contained. Mentioning an exact dotenv template name is allowed and regular content scanning still applies. No new dependencies, CLI/MCP surface changes, or storage/policy migration.
   - `0.3.5` fixes the `agent-guard-config-edit` port examples in `skills/exfil-guard/SKILL.md` (`--type number`) with a verified minimal `.agent-guard/config-edit-policy.json` snippet, clarifies MCP `cleanup_discover` root vs. subdirectory scopes, tightens `cleanup_task_status` `PARTIAL`/`UNKNOWN` handoff wording (`unconfirmed` vs. `not_dispatched`, unknown historical outcomes, receipt-scoped missing transaction IDs, present-at-inspection visibility), and adds SDK-free and real-stdio description regressions—with no new dependencies, CLI/MCP surface changes, or storage/policy migration.

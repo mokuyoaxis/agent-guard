@@ -7,7 +7,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm stable"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.3.7.md"><img src="https://img.shields.io/badge/notes-0.3.7-5B6B7A" alt="0.3.7 notes"></a>
+  <a href="docs/releases/release-notes-0.3.8.md"><img src="https://img.shields.io/badge/notes-0.3.8-5B6B7A" alt="0.3.8 notes"></a>
 </p>
 
 <p align="center">
@@ -44,10 +44,10 @@ Core and adapters form shared infrastructure across all three modules. After an 
 
 Core requires **Python 3.9+** and **Git** (examples assume a POSIX shell). The optional local MCP server requires **Python 3.10+** and its separately installed [pinned MCP SDK](docs/guides/mcp.md).
 
-Install the current **`0.3.7`** release into a stable, user-owned prefix:
+Check that npm lists **`0.3.8`**, then install it into a stable, user-owned prefix:
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.7
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.8
 ```
 
 Your package root is `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard` (keep the `@mokuyoaxis/` scope). You can also run directly from a Git checkout:
@@ -57,13 +57,14 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-Verify exact publication details on [GitHub Releases (`0.3.7`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.7) or [npm (`0.3.7`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.7). See [Getting started](docs/guides/getting-started.md) for offline tarball installation, upgrades, and full dependency/platform details (including Node 22 for the optional DSH read prototype, Python 3.11+ for TOML `safe_view` and Kimi TOML helpers, POSIX descriptors for `agent-guard-exfil-export` / `safe_read`, and Linux xattr support for `agent-guard-config-edit`).
+Verify exact publication details on [GitHub Releases (`0.3.8`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.8) or [npm (`0.3.8`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.8). See [Getting started](docs/guides/getting-started.md) for offline tarball installation, upgrades, and full dependency/platform details (including Node 24.22.3 for DSH `0.2.2-rc.5` / `0.3.0-alpha.1` default deletion, Node 22 for the optional DSH read prototype, Python 3.11+ for TOML `safe_view` and Kimi TOML helpers, POSIX descriptors for `agent-guard-exfil-export` / `safe_read`, and Linux xattr support for `agent-guard-config-edit`).
 
 <details>
-<summary>Release history & alternate channels (0.2.4 – 0.3.7)</summary>
+<summary>Release history & alternate channels (0.2.4 – 0.3.8)</summary>
 
 | Release | Key additions |
 |---|---|
+| **[0.3.8](docs/releases/release-notes-0.3.8.md)** | Expands the default DSH deletion adapter to five exact versions by adding `0.2.2-rc.5` and `0.3.0-alpha.1` (Node `24.22.3` Ubuntu native CI covering default deletion, opt-in `exfilBashGuard`, and persisted root-session replay; optional `readResultGuard` and formal Lab live capture stay on `0.1.5-rc.1` / `0.2.0-rc.2`); adds the standalone Linux Guard-lab `selective-restore` example (17-vector calibration, independent scorer, installed-package CI); pins DSH Lab pair schema v2 to explicit host/format/parser versions, fixes same-step retry replay ordering, and adds experimental offline parser 4 (`MISSING_BASH_JOB_EVIDENCE`); distinguishes hyphenated identifiers (`persist-credentials`) from standalone secret-store names; clarifies recovery conflict handoff and Kimi Code MCP setup |
 | **[0.3.7](docs/releases/release-notes-0.3.7.md)** | Aligns Claude Code, Kimi Code, and DSH prefilters for POSIX LF continuations, mixed quotes, and command-head braces. Delete-guard preserves whitespace in literal shell targets, supports ANSI-C byte escapes for UTF-8 file names, rejects locale-dependent Unicode escapes, and detects more valid Python/Perl/Node inline deletion forms. Cleanup selection, MCP deletion, and MCP selective restore reject targets ending in whitespace. Exfil-guard recognizes whole-environment reads by wrapper and argument role, aligns DSH Bash screening, distinguishes heredoc data from executed stdin, preserves exact dotenv template exemptions after quote reconstruction, and accumulates contiguous body lines to redact recognized truncated PEM blocks and partial closing markers |
 | **[0.3.6](docs/releases/release-notes-0.3.6.md)** | Hardens Delete-guard classification (`git push` short-option clusters, all `find -exec/-execdir/-ok/-okdir` delete verbs, quote-aware unquoted brace expansion, Python/Node/Perl inline deletion imports with matching DSH/Claude/Kimi prefilters, `timeout`/`ionice`/`setsid` wrappers, fail-closed trailing escapes) and Exfil-guard secret sources (whole-environment dump variants, quote-aware complete-filename dotenv template exemption across text, Bash, `safe_read`, and export scans, full-body redaction of truncated PEM private keys); clarifies `[paths] ignore` scope |
 | **[0.3.5](docs/releases/release-notes-0.3.5.md)** | Fixes `agent-guard-config-edit` onboarding port examples (`--type number`) and adds the verified minimal `.agent-guard/config-edit-policy.json` snippet in `skills/exfil-guard/SKILL.md`; clarifies MCP `cleanup_discover` root vs. subdirectory `scopes` and tightens `cleanup_task_status` `PARTIAL`/`UNKNOWN` handoff wording (`unconfirmed` vs. `not_dispatched`, unknown historical outcomes, receipt-scoped missing transaction IDs, present-at-inspection visibility) with SDK-free and real-stdio description regressions |
@@ -174,7 +175,7 @@ The **MCP & maintenance** column uses the recorded `0.3.0` pre-release checkpoin
 |---|---|---|---|---|
 | **Codex** | `0.165.0` | Passed fresh-approved 71-root batch, real cache task, and optional native-form model task with independent verification & restore | Native shell/editor interception requires separate validation; terminal approval remains the default | [Report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [Earlier trials](docs/guides/mcp.md#codex-01650-with-published-027) |
 | **Kimi Code** | `2.3.0` | Passed standard and fresh-approved MCP maintenance tasks | Observed root-Bash native block -> plan -> terminal approval -> original-session execution & restore; Stop and missing/timed-out hook caveats remain separate | [Report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [Setup](adapters/kimi-code/README.md) |
-| **DSH** | `0.2.0-rc.2` | Passed repaired original-root startup and fresh-approved MCP execution | The source checkout adds `0.2.2-rc.5` and `0.3.0-alpha.1` for default deletion. Both passed Ubuntu native checks. PRoot lacked a usable sandbox. | [Report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [Compatibility](docs/design/dsh-compatibility.md) · [Setup](adapters/dsh/README.md) |
+| **DSH** | `0.2.0-rc.2` | Passed repaired original-root startup and fresh-approved MCP execution | `0.3.8` adds `0.2.2-rc.5` and `0.3.0-alpha.1` for default deletion and tests opt-in `exfilBashGuard` on Ubuntu (Node `24.22.3`); PRoot lacked a usable sandbox. Optional read and formal Lab capture stay on `0.1.5-rc.1` / `0.2.0-rc.2`. | [Report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [Compatibility](docs/design/dsh-compatibility.md) · [Setup](adapters/dsh/README.md) |
 | **Claude Code** | `2.1.311` / `2.1.270–273` | `2.1.311` connected and discovered 10 MCP tools; live model maintenance deferred | Scripted native Bash hook evidence is from `2.1.270` / `2.1.273`; `2.1.311` native hooks remain unverified | [Report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [Setup](adapters/claude/README.md) |
 | **Cursor CLI** | `2026.11.22-e9042b2` | Published Agent Guard `0.3.3` passed selective restore and occupied-origin conflict handling through opt-in local stdio MCP | Native shell and editor hooks await separate validation | [Project MCP setup](docs/guides/mcp.md#cursor) |
 | **Other hosts** | — | Skill / CLI / MCP cooperative usage | Use the [adaptation guide](adapters/INTEGRATION.md) for local setup; verify actual blocking before claiming native interception | [Adaptation guide](adapters/INTEGRATION.md) |
@@ -191,7 +192,7 @@ For ongoing configuration health, `doctor.py workspace` checks local deletion an
 | [Threat model](docs/design/threat-model.md) | Trust assumptions, attack vectors, and security-boundary upgrade paths |
 | [Compatibility](docs/design/compatibility.md) | Adapter contracts, interface guarantees, and release rules |
 | [Blue-team research](docs/research/README.md) | Defensive methods, sanitized studies, and calibration baseline |
-| [0.3.7 release notes](docs/releases/release-notes-0.3.7.md) · [0.3.6 notes](docs/releases/release-notes-0.3.6.md) | Release summaries, upgrade impacts, and verification scope |
+| [0.3.8 release notes](docs/releases/release-notes-0.3.8.md) · [0.3.7 notes](docs/releases/release-notes-0.3.7.md) | Release summaries, upgrade impacts, and verification scope |
 
 ## Contributing
 

@@ -1,15 +1,16 @@
 # DSH compatibility
 
-The default deletion adapter admits five exact DSH versions in this checkout.
+The default deletion adapter admits five exact DSH versions in Agent Guard `0.3.8`.
 
 - `0.1.5-rc.1`
 - `0.2.0-rc.2`
 - `0.2.1-alpha.4` (Agent Guard `0.2.6` and later)
-- `0.2.2-rc.5` (source checkout)
-- `0.3.0-alpha.1` (source checkout)
+- `0.2.2-rc.5` (Agent Guard `0.3.8` and later)
+- `0.3.0-alpha.1` (Agent Guard `0.3.8` and later)
 
-The published Agent Guard `0.3.7` package admits the first three versions.
-For the last two, build from this checkout and use Node `24.22.3` to match CI.
+Agent Guard `0.3.7` admitted the first three versions.
+For the last two (`0.2.2-rc.5` declares Node `>=24.9.0`; `0.3.0-alpha.1`
+declares `^24.22.3 || >=26.13.1`), use Node `24.22.3` to match Ubuntu CI.
 Check the CLI version in the profile you use. Adjacent prereleases and stable
 releases need their own verification.
 

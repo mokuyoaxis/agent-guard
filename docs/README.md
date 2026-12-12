@@ -21,7 +21,7 @@ Core and host adapters provide shared infrastructure, while [recovery-audit](../
 | [Lab](#lab) / 防守验测 | 校准流程、任务模板与示例 |
 | [Research](#research) / 防守研究 | 来源、发送授权、父子代理与任务效用研究 |
 | [Reports](#reports) / 测试报告 | 按宿主与版本记录的实测证据与已知缺口 |
-| [Releases](#releases) / 发布记录 | `0.3.7` 与各历史发行说明（当前主线维护见[变更摘要](releases/unreleased.md)） |
+| [Releases](#releases) / 发布记录 | `0.3.8` 与各历史发行说明（当前主线维护见[变更摘要](releases/unreleased.md)） |
 | [History](#history) / 历史设计与经验 | 早期设计方案、实现教训与事故记录 |
 
 ## Guides
@@ -120,6 +120,7 @@ coverage rather than treating every historical result as current acceptance.
 
 | Document / 文档 | Scope / 范围 |
 |---|---|
+| [0.3.8](releases/release-notes-0.3.8.md) | 扩展 DSH 默认删除至五精确版本（新增 `0.2.2-rc.5`／`0.3.0-alpha.1`）并在 Ubuntu 验证 opt-in `exfilBashGuard`；新增 Linux Guard-lab `selective-restore` 独立演练；收紧 DSH Lab 配对锁定与离线 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符与独立密钥库名称，并完善恢复冲突交接与 Kimi Code MCP 说明 |
 | [0.3.7](releases/release-notes-0.3.7.md) | 补强 POSIX LF 续行、多端预筛、Shell 字面路径、UTF-8 ANSI-C 字节转义与内联删除分类；Cleanup 选择及 MCP 删除／按路径恢复拒绝尾部带空白的目标；完善整环境读取、heredoc 区分、精确 dotenv 模板豁免及截断 PEM 连续正文与残缺尾标脱敏 |
 | [0.3.6](releases/release-notes-0.3.6.md) | 收紧 Delete-guard 强推／`find`／花括号展开／内联解释器删除与 `timeout`／`ionice`／`setsid` 包装器识别，Exfil-guard 整环境导出变体、按完整文件名判定 dotenv 模板与截断 PEM 整段脱敏 |
 | [0.3.5](releases/release-notes-0.3.5.md) | 修正 `exfil-guard` 受控配置编辑端口示例（`--type number`）与最小策略片段、明确 MCP `cleanup_discover` 根目录／子目录范围并收紧 `cleanup_task_status` `PARTIAL`／`UNKNOWN` 交接说明与回归断言 |
