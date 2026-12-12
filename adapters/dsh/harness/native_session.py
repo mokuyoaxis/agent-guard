@@ -19,6 +19,8 @@ DECODER = Path(__file__).with_name("session_decode.mjs")
 MAX_RECORDS = 4096
 MAX_TREE_ENTRIES = 512
 PARSER_VERSION = 3
+# Explicit offline replay only. Live captures and receipt v6 stay on parser 3.
+JOB_PARSER_VERSION = 4
 # Frozen vocabulary from DSH 0.1.5-rc.1's dsh-session known-event-types.
 KNOWN_EVENTS = frozenset("""
 agent-preset/selected agent/inbox/spliced approval/asked approval/decided
@@ -36,6 +38,8 @@ tool/ptc-dispatch tool/ptc-dispatch-start tool/result turn/end turn/start
 user/message web/deepseek-search-llm-request
 """.split())
 V4_EVENTS = KNOWN_EVENTS | {"developer/message", "image/offload", "workspace/changes"}
+JOB_FIELDS = {"jobId", "owner", "kind", "label", "startedAt", "toolCall"}
+SETTLEMENT_FIELDS = JOB_FIELDS | {"finishedAt", "status", "cause", "producerReported"}
 
 
 def check_decoder(executable: str, cwd: Path, environment: dict) -> tuple[dict, str]:
@@ -144,11 +148,13 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
     Version 1/2 keep the frozen interpretations used by earlier receipts.
     Version 3 additionally accepts a v4 flat tool message whose source event
     reference binds it to the corresponding earlier call, without replay.
+    Version 4 can additionally replay foreground Bash jobs on native v4.
     """
-    if type(parser_version) is not int or parser_version not in {1, 2, 3}:
+    if type(parser_version) is not int or parser_version not in {1, 2, 3, JOB_PARSER_VERSION}:
         raise LabError("unsupported native parser version")
     if (type(native_format_version) is not int or native_format_version not in {3, 4}
-            or native_format_version == 4 and parser_version < 2):
+            or native_format_version == 4 and parser_version < 2
+            or parser_version == JOB_PARSER_VERSION and native_format_version != 4):
         raise LabError("unsupported native format/parser contract")
     channels = {"tool": bytearray(), "assistant": bytearray()}
     if parser_version >= 2:
@@ -208,6 +214,11 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
     calls = {}
     call_events = {}
     results = set()
+    job_ids = set()
+    pending_jobs = {}
+    settled_jobs = set()
+    if parser_version == JOB_PARSER_VERSION:
+        summary["jobs"] = {"completed": 0, "failed": 0, "killed": 0}
     step = None
     closed_steps = set()
     route = None
@@ -228,6 +239,38 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
         if native_format_version == 4 and "sourceEventSeqs" in record:
             if parser_version < 3 or kind != "tool/result" or record.get("surfaceOp") != "append":
                 return refuse("UNSUPPORTED_SURFACE_REPLAY")
+        if parser_version == JOB_PARSER_VERSION and kind in {"job/registered", "job/settled"}:
+            # Only direct Bash calls. Background jobs and nested PTC calls need
+            # separate lifetime rules. Neither label nor detail is model output.
+            link = data.get("toolCall")
+            call = link.get("callId") if isinstance(link, dict) else None
+            if (step is None or "surfaceOp" in record or not isinstance(call, str)
+                    or link != {"callId": call, "rootCallId": call}
+                    or calls.get(call) != (step, "bash") or call in results
+                    or data.get("owner") != header["id"] or data.get("kind") != "bash"):
+                return refuse("JOB_CALL_MISMATCH")
+            if kind == "job/registered":
+                if (set(data) != JOB_FIELDS or not isinstance(data["jobId"], str)
+                        or not data["jobId"] or data["jobId"] in job_ids
+                        or call in pending_jobs or call in settled_jobs
+                        or not isinstance(data["label"], str) or not _integer(data["startedAt"])):
+                    return refuse("INVALID_JOB_REGISTRATION")
+                job_ids.add(data["jobId"])
+                pending_jobs[call] = data
+            else:
+                if (call not in pending_jobs or set(data) - {"detail"} != SETTLEMENT_FIELDS
+                        or not _integer(data["startedAt"])
+                        or any(data[key] != value for key, value in pending_jobs[call].items())
+                        or not _integer(data["finishedAt"]) or data["finishedAt"] < data["startedAt"]
+                        or data["status"] not in ("completed", "failed", "killed")
+                        or data["cause"] not in ("producer", "kill", "teardown")
+                        or type(data["producerReported"]) is not bool
+                        or not isinstance(data.get("detail", ""), str)):
+                    return refuse("INVALID_JOB_SETTLEMENT")
+                summary["jobs"][data["status"]] += 1
+                del pending_jobs[call]
+                settled_jobs.add(call)
+            continue
         known_events = V4_EVENTS if native_format_version == 4 else KNOWN_EVENTS
         if kind not in known_events and record.get("ignorable") is not True:
             return refuse("UNKNOWN_REQUIRED_EVENT")
@@ -245,6 +288,8 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
             step = data["step"]
             pending_retry, retry_chain, step_assistant_seen = None, None, False
         elif kind == "step/end":
+            if pending_jobs:
+                return refuse("UNSETTLED_JOB")
             if step is None or not _integer(data.get("turn")) or not _integer(data.get("step")) or data.get("turn") != turn or data.get("step") != step:
                 return refuse("INVALID_STEP_END")
             if parser_version >= 2 and pending_retry is not None:
@@ -349,7 +394,7 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
                 call = data.get("callId")
                 if not isinstance(call, str) or not call or call in calls or not all(isinstance(data.get(k), str) and data[k] for k in ("name", "arguments")):
                     return refuse("INVALID_OR_DUPLICATE_TOOL_CALL")
-                calls[call] = data["step"]
+                calls[call] = (data["step"], data["name"])
                 call_events[call] = expected_seq
                 counts["tool_calls"] += 1
                 continue
@@ -393,7 +438,7 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
                 call = message["source"].get("callId")
                 if (
                     not isinstance(call, str) or call not in calls or call in results
-                    or calls[call] != data["step"]
+                    or calls[call][0] != data["step"]
                 ):
                     return refuse("TOOL_RESULT_CORRELATION_FAILED")
                 if flat_tool:
@@ -411,6 +456,10 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
                             or parser_version >= 3 and "sourceEventSeqs" in record):
                         return refuse("TOOL_RESULT_CORRELATION_FAILED")
                     is_error = blocks[0].get("isError")
+                if call in pending_jobs:
+                    return refuse("UNSETTLED_JOB")
+                if call in settled_jobs and not flat_tool:
+                    return refuse("INVALID_FLAT_TOOL_RESULT_OR_SOURCE")
                 if "error" in data and (not isinstance(data["error"], dict) or is_error is not True):
                     return refuse("INVALID_TOOL_ERROR_METADATA")
                 results.add(call)

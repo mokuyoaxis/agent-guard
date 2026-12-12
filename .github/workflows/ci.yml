@@ -83,7 +83,7 @@ jobs:
           python3 -IB "$GITHUB_WORKSPACE/tests/verify_selective_restore.py" "$archive"
 
   dsh-native-delete:
-    name: DSH ${{ matrix.version }} / native Delete + Exfil Bash
+    name: DSH ${{ matrix.version }} / native Delete + Exfil Bash + Lab replay
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -114,6 +114,7 @@ jobs:
           tar -xzf "$work/$archive" -C "$work"
           python3 -IB tests/verify_dsh_candidate.py "$work" "$DSH_VERSION"
           python3 -IB tests/verify_dsh_candidate.py --exfil-bash "$work" "$DSH_VERSION"
+          python3 -IB tests/verify_dsh_job_session.py "$work"
 
   dsh-adapter-smoke:
     name: DSH adapter runtime smoke

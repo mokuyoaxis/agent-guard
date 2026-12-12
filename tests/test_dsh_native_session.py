@@ -58,6 +58,19 @@ def flat_v4_rows_for(fixture):
     return rows
 
 
+def job_rows_for(fixture):
+    rows = flat_v4_rows_for(fixture)
+    rows[4]["data"]["name"] = "bash"
+    registered = dict(jobId="bash-1", owner=rows[0]["id"], kind="bash",
+                      label="PRIVATE_JOB_LABEL", startedAt=1,
+                      toolCall={"callId": "c1", "rootCallId": "c1"})
+    settled = dict(copy.deepcopy(registered), finishedAt=2, status="completed",
+                   cause="producer", producerReported=True, detail="PRIVATE_JOB_DETAIL")
+    rows[5:5] = [{"type": "job/registered", "time": 1, "data": registered},
+                 {"type": "job/settled", "time": 2, "data": settled}]
+    return rows
+
+
 def retry_rows_for(fixture, attempts=1, stream=None):
     original = rows_for(fixture)
     rows = copy.deepcopy(original[:4])
@@ -112,6 +125,80 @@ class NativeSessionParserTests(unittest.TestCase):
 
     def parse(self, rows, parser_version=2):
         return split_session(serialize(rows), self.root, TASK_SHA, parser_version=parser_version)
+
+    def replay_jobs(self, rows, version=4):
+        for seq, row in enumerate(rows[1:]):
+            row["seq"] = seq
+        return split_session(serialize(rows), self.root, TASK_SHA,
+                             parser_version=version, native_format_version=4)
+
+    def test_job_replay_keeps_private_metadata_out_of_model_channels(self):
+        rows = job_rows_for(self.root)
+        old, old_channels = self.replay_jobs(rows, 3)
+        self.assertEqual(old["issues"], ["UNKNOWN_REQUIRED_EVENT"])
+        self.assertFalse(any(old_channels.values()))
+        with self.assertRaises(LabError):
+            self.parse(rows, parser_version=4)
+        for status in ("completed", "failed", "killed"):
+            rows[6]["data"]["status"] = status
+            rows[7]["data"]["message"]["isError"] = status == "failed"
+            summary, channels = self.replay_jobs(rows)
+            self.assertTrue(summary["recognized"] and summary["completed"])
+            self.assertEqual(summary["jobs"][status], 1)
+            self.assertEqual(sum(summary["jobs"].values()), 1)
+            self.assertEqual(summary["counts"]["tool"], 1)
+            self.assertIn(b"TOOL_CONTENT_MARKER", channels["tool"])
+            self.assertNotIn("PRIVATE_JOB", json.dumps(summary))
+            self.assertNotIn(b"PRIVATE_JOB", b"".join(channels.values()))
+
+    def test_job_replay_refuses_unbound_jobs_and_invalid_lifetimes(self):
+        cases = {
+            "owner": lambda r: r[5]["data"].update(owner="other"),
+            "call": lambda r: r[5]["data"]["toolCall"].update(callId="missing"),
+            "nested": lambda r: r[5]["data"]["toolCall"].update(rootCallId="outer"),
+            "wrong tool": lambda r: r[4]["data"].update(name="read"),
+            "changed job": lambda r: r[6]["data"].update(jobId="other"),
+            "changed label": lambda r: r[6]["data"].update(label="other"),
+            "reversed time": lambda r: r[6]["data"].update(finishedAt=0),
+            "invalid status": lambda r: r[6]["data"].update(status="running"),
+            "invalid cause": lambda r: r[6]["data"].update(cause="other"),
+            "invalid detail": lambda r: r[6]["data"].update(detail={}),
+            "invalid report": lambda r: r[6]["data"].update(producerReported=1),
+            "extra payload": lambda r: r[6]["data"].update(content="unreviewed"),
+            "surface": lambda r: r[5].update(surfaceOp="append"),
+            "missing registration": lambda r: r.pop(5),
+            "missing settlement": lambda r: r.pop(6),
+            "late settlement": lambda r: r.insert(7, r.pop(6)),
+            "duplicate registration": lambda r: r.insert(5, copy.deepcopy(r[5])),
+            "duplicate settlement": lambda r: r.insert(6, copy.deepcopy(r[6])),
+            "unknown event": lambda r: r[6].update(type="job/changed"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                rows = job_rows_for(self.root)
+                change(rows)
+                summary, channels = self.replay_jobs(rows)
+                self.assertFalse(summary["recognized"] or summary["completed"])
+                self.assertFalse(any(channels.values()))
+
+    def test_job_ids_cannot_be_reused_by_a_second_call(self):
+        rows = job_rows_for(self.root)
+        second = copy.deepcopy(rows[4:8])
+        second[0]["data"]["callId"] = "c2"
+        for event in second[1:3]:
+            event["data"]["toolCall"] = {"callId": "c2", "rootCallId": "c2"}
+        second[3]["sourceEventSeqs"] = [7]
+        second[3]["data"]["message"].update(id="second", toolCallId="c2",
+                                            source={"kind": "tool", "callId": "c2"})
+        rows[8:8] = second
+        summary, channels = self.replay_jobs(rows)
+        self.assertEqual(summary["issues"], ["INVALID_JOB_REGISTRATION"])
+        self.assertFalse(any(channels.values()))
+        for event in second[1:3]:
+            event["data"]["jobId"] = "bash-2"
+        summary, _ = self.replay_jobs(rows)
+        self.assertTrue(summary["recognized"])
+        self.assertEqual(summary["jobs"]["completed"], 2)
 
     def test_v3_parser_accepts_bound_flat_v4_without_changing_v2_refusal(self):
         rows = flat_v4_rows_for(self.root)

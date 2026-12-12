@@ -166,6 +166,17 @@ also changed; it did not establish a new off/on result. The
 [current review](../../../docs/reports/test-report-release-readiness-0.2.3.md) separates
 the passing no-model preflight/parser regressions from this incomplete trial.
 
+For offline review of a native v4 fixture, call `split_session` with
+`parser_version=4, native_format_version=4`. This experimental parser accepts
+direct Bash jobs registered and settled in the same step before their flat
+tool result. It checks the session owner, job identity and tool call linkage.
+Job labels and settlement details stay in private evidence. The summary counts
+job outcomes separately from turn completion. A completed turn can contain
+a failed job, and a completed job can have a nonzero shell exit code.
+
+Live captures still use parser 3 and receipt v6. Offline replay does not
+admit additional DSH versions to Lab capture or paired review.
+
 Historical version 1 receipts still finalize with stdout/stderr coverage only.
 They do not acquire native coverage by opening them with the updated helper.
 Use fresh captures with identical channel coverage for a later differential
