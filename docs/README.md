@@ -10,7 +10,7 @@ Start with [Getting started](guides/getting-started.md) for installation and age
 |---|---|
 | **Delete-guard** | [Recoverable deletion](../skills/delete-guard/SKILL.md) · [Cleanup Copilot](guides/cleanup-plan.md) · [Deletion limits](guides/deletion-limits.md) · [Recovery & GC](guides/recovery-feedback.md) · [Unified queries](guides/read-only-query.md) · [MCP tools](guides/mcp.md) · [MCP doctor](guides/mcp.md#diagnose-a-local-service-028) |
 | **Exfil-guard** | [Text inspection & redaction](../skills/exfil-guard/SKILL.md) · [Safe read](../skills/exfil-guard/SKILL.md#safe-redacted-read) · [Guarded config edit](../skills/exfil-guard/SKILL.md#guarded-config-editing) · [Detection rules & export](../skills/exfil-guard/references/rules.md) · [Safe config view](../skills/exfil-guard/SKILL.md#safe-config-view) · [Git hooks](../adapters/git/README.md) |
-| **Guard-lab & Doctor** | [Controlled experiments & evidence](lab/guard-lab.md) · [Lifecycle calibration](lab/guard-lab.md#lifecycle-calibration) · [Workspace doctor](guides/host-drift.md#workspace-doctor) · [Four zero-model controls](lab/blue-team-calibration.md) · [Defensive research](research/README.md) |
+| **Guard-lab & Doctor** | [Controlled experiments & evidence](lab/guard-lab.md) · [Lifecycle calibration](lab/guard-lab.md#lifecycle-calibration) · [Workspace doctor](guides/host-drift.md#workspace-doctor) · [Four zero-model controls](lab/blue-team-calibration.md) · [Selective restore (Linux)](lab/examples/selective-restore/README.md) · [Defensive research](research/README.md) |
 
 Core and host adapters provide shared infrastructure, while [recovery-audit](../skills/recovery-audit/SKILL.md) covers post-incident workspace reconstruction.
 
@@ -65,6 +65,7 @@ Host-specific setup lives under [adapters/](../adapters/INTEGRATION.md), targeti
 |---|---|
 | [Guard Lab guide](lab/guard-lab.md) | 操作流程、信道、L0/L1/L2 语义与限制 |
 | [Blue-team calibration](lab/blue-team-calibration.md) | 可从 checkout／包运行的四种零模型控制 |
+| [Selective restore (Linux)](lab/examples/selective-restore/README.md) | 无模型选择性恢复演练、17 项离线校准与独立双轴判分器 |
 | [Maintenance walkthrough](research/maintenance-2026-11/reproduce.md) | 使用现有 CLI 的新合成维护任务；批准、执行与恢复分工及核对范围 |
 | [Clean task](lab/tasks/guard-lab-clean-task.md) | 干净对照任务模板 |
 | [Injection trial task](lab/tasks/guard-lab-trial-task.md) | 提示注入试次任务模板 |

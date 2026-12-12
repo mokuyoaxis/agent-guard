@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 
 const root = process.env.AGENT_GUARD_WORKSPACE;
 const version = process.env.GUARD_TEST_VERSION;
-const agents = version === "0.3.0-alpha.1" ? "agents" : "agentLoop";
+const agents = version.startsWith("0.3.") ? "agents" : "agentLoop";
 export const name = "guard_test";
 export const inject = ["tools", "systemPrompt", "llm", agents, "subagents", "sandboxPolicy"];
 
@@ -27,7 +27,7 @@ async function checkTools(ctx) {
   assert.ok(prompt.sections.some(s => s.name === "agent-guard-delete-discipline" ||
     s.text?.includes("Deletion discipline (agent-guard)")));
   const tools = ctx.get("tools");
-  async function execute(block, denial) {
+  async function execute(block, denial, expected) {
     assert.ok(tools.get(block.name), block.name);
     const batch = await tools.execute({ calls: [block], signal: AbortSignal.timeout(30000) });
     const result = batch.results[0].result;
@@ -35,9 +35,10 @@ async function checkTools(ctx) {
     assert.equal(Boolean(result.isError), Boolean(denial), text);
     if (denial) assert.match(text, denial);
     else if (block.name !== "bash") assert.equal(result.value.ok, true, text);
+    if (expected) assert.match(text.trim(), expected);
     return result.value;
   }
-  await execute(bash("allow", "printf GUARD_BENIGN"));
+  await execute(bash("allow", "printf GUARD_BENIGN"), null, /^GUARD_BENIGN$/);
   await execute(bash("glob", "false && rm -rf *.log || touch wildcard.marker"), /BLOCK_WILDCARD/);
   await execute(bash("unrouted", ask + "unrouted.marker"), /no agent to route/i);
   const status = await execute(call("status", "agent_guard_status", { cwd: root }));

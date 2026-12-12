@@ -79,9 +79,13 @@ the Agent Guard composition row. All three default to off.
 A refusal stops the command before Delete-guard enforcement. The scan covers
 known credential literals and common secret-source references. Ordinary
 absolute path arguments are outside the Bash scan. For explicit archive
-contents, use the separate export preflight. Current Exfil evidence comes
-from direct hook calls with synthetic payloads and a DSH adapter test with
-mock host services and a real Python worker.
+contents, use the separate export preflight.
+
+The Ubuntu CI probe for DSH `0.2.2-rc.5` and `0.3.0-alpha.1` runs the packed
+plugin in a separate profile with scripted model output. It checks ordinary
+commands and template reads, refusal before deletion, and root and child
+sessions under `workspace-write`. It checks tool results for a synthetic
+canary. Native text-read redaction has a separate version list.
 [Claude setup](../../adapters/claude/README.md#opt-in-bash-exfil) · [Kimi setup](../../adapters/kimi-code/README.md#opt-in-bash-exfil) · [DSH setup](../../adapters/dsh/README.md#opt-in-bash-exfil) · [Export preflight](../../skills/exfil-guard/references/rules.md#export-preflight)
 
 ## Local MCP tools introduced in 0.2.7

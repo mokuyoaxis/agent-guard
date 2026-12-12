@@ -83,7 +83,7 @@ jobs:
           python3 -IB "$GITHUB_WORKSPACE/tests/verify_selective_restore.py" "$archive"
 
   dsh-native-delete:
-    name: DSH ${{ matrix.version }} / native Delete-guard
+    name: DSH ${{ matrix.version }} / native Delete + Exfil Bash
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Load the packed plugin in a clean profile and exercise native tools
+      - name: Load the packed plugin in clean profiles and exercise native Delete + Exfil Bash
         env:
           DSH_VERSION: ${{ matrix.version }}
         run: |
@@ -113,6 +113,7 @@ jobs:
           sha256sum "$work/$archive"
           tar -xzf "$work/$archive" -C "$work"
           python3 -IB tests/verify_dsh_candidate.py "$work" "$DSH_VERSION"
+          python3 -IB tests/verify_dsh_candidate.py --exfil-bash "$work" "$DSH_VERSION"
 
   dsh-adapter-smoke:
     name: DSH adapter runtime smoke

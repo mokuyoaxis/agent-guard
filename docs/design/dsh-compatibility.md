@@ -47,9 +47,10 @@ legacy installation pairs root `0.1.5-rc.1` with key SDK `0.1.5-rc.2` artifacts.
 
 ## Evidence and limits
 
-On Ubuntu 24.04 with Node 24.22.3, [0.2.2-rc.5](https://github.com/mokuyoaxis/agent-guard/actions/runs/48933405771/job/150500887539)
-and [0.3.0-alpha.1](https://github.com/mokuyoaxis/agent-guard/actions/runs/48933405771/job/150500887306)
-passed native checks with each candidate added to its own test package.
+On Ubuntu 24.04 with Node 24.22.3, [0.2.2-rc.5](https://github.com/mokuyoaxis/agent-guard/actions/runs/48941244341/job/150526479467)
+and [0.3.0-alpha.1](https://github.com/mokuyoaxis/agent-guard/actions/runs/48941244341/job/150526479113)
+passed native checks directly on the unmodified packed development archive (after
+earlier candidate-patched verification).
 The probe in `tests/dsh_candidate.mjs` ran under `workspace-write` with
 scripted model output and approval responses. Root and child sessions each
 allowed a benign command, blocked a force-push pattern and honored rejection.

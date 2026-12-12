@@ -143,15 +143,17 @@ def exercise(run, case, selector, package, archive_sha):
     root.mkdir(parents=True)
     trash = root / ".agent-trash"
     scripts = package / "skills/delete-guard/scripts"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "AGENT_GUARD_"))}
     env.update(AGENT_GUARD_WORKSPACE=str(root), AGENT_GUARD_TRASH=str(trash))
     subprocess.run(["git", "init", "--template=", "-q"], cwd=root, env=env, check=True)
 
     def cli(label, script, *args):
         command = [sys.executable, "-EsB", str(scripts / (script + ".py")), *args, "--json"]
         result = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=60)
-        save(directory / (label + ".json"), dict(args=args, code=result.returncode,
-                                                stdout=result.stdout.decode(), stderr=result.stderr.decode()))
+        save(directory / (label + ".json"), dict(
+            args=args, code=result.returncode,
+            stdout=result.stdout.decode("utf-8", errors="replace"),
+            stderr=result.stderr.decode("utf-8", errors="replace")))
         result.check_returncode()
         return json.loads(result.stdout)
 

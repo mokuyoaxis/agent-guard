@@ -2,7 +2,46 @@
 
 <a id="current-unreleased-scope"></a>
 
-No unreleased feature changes sit ahead of **[0.3.7](release-notes-0.3.7.md)** yet.
+The changes below sit on `main` ahead of **[0.3.7](release-notes-0.3.7.md)** and
+are not yet part of a published release. No new dependencies, CLI/MCP schema
+changes, or storage/policy migrations are introduced.
+
+## Post-0.3.7 maintenance and verification updates (unreleased)
+
+- **DSH `0.2.2-rc.5` and `0.3.0-alpha.1` default deletion admission:**
+  Extends the exact default deletion adapter version list in `package.json` and
+  `adapters/dsh/compatibility.json` to five exact DSH versions (`0.1.5-rc.1`,
+  `0.2.0-rc.2`, `0.2.1-alpha.4`, `0.2.2-rc.5`, `0.3.0-alpha.1`) and adds Ubuntu
+  24.04 / Node `24.22.3` native CI checks against the unmodified packed archive
+  (engines and peer fallback admission, unlisted-version refusal, scripted root
+  and child sessions under `workspace-write`, approval, quarantine, and
+  restore). Optional native text-read redaction and Lab native capture remain
+  limited to `0.1.5-rc.1` and `0.2.0-rc.2`.
+  [DSH compatibility](../design/dsh-compatibility.md) · [DSH adapter](../../adapters/dsh/README.md)
+- **DSH opt-in Bash Exfil checks:** Ubuntu CI exercises normal output and
+  synthetic secret-source refusals in a separate profile on both new hosts.
+  The [Bash guard](../guides/harness-capabilities.md#opt-in-bash-exfil) remains off by default.
+- **Standalone Guard-lab selective restore exercise (Linux):**
+  Adds a zero-model, standard-library selective-restore example under
+  `docs/lab/examples/selective-restore/` with an independent scorer, 17-vector
+  offline calibration, three fresh synthetic Git workspace cases (free relative,
+  free absolute, and occupied-destination conflict), and an installed-package
+  Linux CI check.
+  [Selective restore example](../lab/examples/selective-restore/README.md) · [Lab guide](../lab/guard-lab.md#selective-restore-on-linux)
+- **Exfil-guard hyphenated identifier boundary:**
+  Distinguishes hyphenated identifiers (such as `persist-credentials`) from
+  standalone secret-store names while preserving standalone and path-qualified
+  secret-store detections.
+- **Recovery handoff and Kimi Code MCP guidance:**
+  Clarifies checking `transactions` / `restore list --json` when stopping on a
+  selective preview conflict so selected conflicts stay distinct from total
+  remaining transaction items, and adds Kimi Code MCP configuration notes
+  (project/home config, workspace trust, and `"deferred": true` on-demand tool
+  loading).
+  [Recovery handoff](../guides/recovery-feedback.md#recovery-handoff) · [Kimi Code MCP](../guides/mcp.md#kimi-code)
+
+## Published maintenance history
+
 The next section ships in **[0.3.7](release-notes-0.3.7.md)** (absent from
 published `0.3.6`). Before registry installation, verify the exact
 [GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.7)
@@ -43,8 +82,6 @@ and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.7)
   Agent Guard provides an operational guardrail at inspected entry points, not
   OS-level isolation.
   [Exfil-guard rules](../../skills/exfil-guard/references/rules.md)
-
-## Published maintenance history
 
 The next section ships in **[0.3.6](release-notes-0.3.6.md)** (absent from
 published `0.3.5`). Before registry installation, verify the exact

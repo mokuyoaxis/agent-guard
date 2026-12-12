@@ -13,7 +13,7 @@ DSH integration ships as a `dsh-plugin` bundle inside the Agent Guard package. I
 For DSH `0.2.2-rc.5` and `0.3.0-alpha.1`, use the [source checkout](../../docs/guides/getting-started.md) with Node `24.22.3`. The published package below covers the earlier three hosts. Both paths require Python 3.9+ and Git. Native text-read protection stays off by default.
 
 ```bash
-dsh plugin --profile 'your-profile' add @mokuyoaxis/agent-guard@0.3.0
+dsh plugin --profile 'your-profile' add @mokuyoaxis/agent-guard@0.3.7
 ```
 
 See [getting started](../../docs/guides/getting-started.md) for tarball or source-checkout installation and [DSH compatibility](../../docs/design/dsh-compatibility.md) for exact version matching (`@mokuyoaxis/agent-guard@0.2.6` and `0.2.5-rc3` / `0.2.4-hotfix.1` remain available for pinned legacy setups). For Lab preflight diagnostics on supported hosts, see the [Lab runner](harness/README.md).
