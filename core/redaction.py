@@ -1622,9 +1622,10 @@ _STORE_SUFFIX_ALT = "|".join(re.escape(s.lstrip(".")) for s in
 # `process.env` / `config.credentials` are property accesses, not files:
 # require the name to start a word (not follow a `.`) and to be either
 # path-qualified, quoted, or standalone. Backtick/quote/space/`=`/`/` are
-# the positions a file name really appears in.
+# the positions a file name really appears in. A hyphen joining words
+# (persist-credentials) is part of the identifier, not a path separator.
 SECRET_STORE_RE = re.compile(
-    r"(?<![.\w])(?:[\w@~$%{}-]*[\\/])?(?:" + _STORE_NAME_ALT + r")"
+    r"(?<![.\w])(?<!\w-)(?:[\w@~$%{}-]*[\\/])?(?:" + _STORE_NAME_ALT + r")"
     r"(?![\w-]|\.[A-Za-z])"
     r"|(?<![.\w])[\w@~$%{}-]*(?:[\\/][\w.-]+)*\.(?:"
     + _STORE_SUFFIX_ALT + r")(?![\w])")
@@ -1632,7 +1633,7 @@ SECRET_STORE_RE = re.compile(
 # reconstructed exact template (e.g. `cat .env''.example`) is not re-flagged
 # on its raw `.env` prefix.
 _NON_DOTENV_SECRET_STORE_RE = re.compile(
-    r"(?<![.\w])(?:[\w@~$%{}-]*[\\/])?(?:" + _NON_DOTENV_STORE_NAME_ALT + r")"
+    r"(?<![.\w])(?<!\w-)(?:[\w@~$%{}-]*[\\/])?(?:" + _NON_DOTENV_STORE_NAME_ALT + r")"
     r"(?![\w-]|\.[A-Za-z])"
     r"|(?<![.\w])[\w@~$%{}-]*(?:[\\/][\w.-]+)*\.(?:"
     + _STORE_SUFFIX_ALT + r")(?![\w])")

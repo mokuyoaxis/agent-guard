@@ -367,6 +367,15 @@ class SanitizerEnforcement(unittest.TestCase):
             self.assertEqual(proc.returncode, code, proc.stderr)
             self.assertNotIn("p%40ss%2Fword", proc.stdout + proc.stderr)
 
+    def test_hyphenated_key_is_not_a_store_and_does_not_hide_paths(self):
+        setting = "persist-credentials: false\n"
+        self.assertEqual(sanitize_mod.sanitize_text(setting, "file-write", ROOT)["decision"], "ALLOW")
+        store = "cred" + "entials"
+        for value in (store, "./" + store, "my-dir/" + store, "file=" + store):
+            with self.subTest(value=value):
+                result = sanitize_mod.sanitize_text(setting + value, "file-write", ROOT)
+                self.assertEqual(result["decision"], "BLOCK")
+
     def test_connection_literal_cannot_hide_a_secret_source_reference(self):
         text = "mysql" + "://" + "user:prefix${REVIEW_SECRET_TOKEN}@host/db"
         scanned = scan_text(text, "file-write", ROOT)
