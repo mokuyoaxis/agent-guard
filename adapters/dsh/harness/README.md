@@ -168,8 +168,12 @@ the passing no-model preflight/parser regressions from this incomplete trial.
 
 For offline review of a native v4 fixture, call `split_session` with
 `parser_version=4, native_format_version=4`. This experimental parser accepts
-direct Bash jobs registered and settled in the same step before their flat
-tool result. It checks the session owner, job identity and tool call linkage.
+local foreground Bash with the job registry enabled. Each non-error Bash
+result needs its own registration and settlement in the same step before
+the flat tool result. Missing both events yields `MISSING_BASH_JOB_EVIDENCE`.
+A pre-execution refusal can have no job. An error flag alone does not prove
+why the call failed. The parser checks the session owner, job identity and
+tool call linkage.
 Job labels and settlement details stay in private evidence. The summary counts
 job outcomes separately from turn completion. A completed turn can contain
 a failed job, and a completed job can have a nonzero shell exit code.

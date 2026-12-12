@@ -385,6 +385,14 @@ class DshGuardLabTests(unittest.TestCase):
                 patch.object(runner, "_capture_process", return_value=(result, {"stderr": b""})):
             with self.assertRaisesRegex(LabError, "did not stabilize"):
                 runner._initialize_home(host[1][0], other, (), "node")
+        drifted = ({**preflight, "harness_version": "0.1.5-rc.1"}, host[1], {})
+        drifted_home = self.root / "drifted-home"
+        drifted_home.mkdir()
+        with patch.object(runner, "check_host", side_effect=[host, host, drifted]), \
+                patch.object(runner, "_launcher_root", return_value=self.root), \
+                patch.object(runner, "_capture_process", return_value=(result, {"stderr": b""})):
+            with self.assertRaisesRegex(LabError, "host contract changed"):
+                runner._initialize_home(host[1][0], drifted_home, (), "node")
 
     def test_read_profile_requires_matching_sample_before_copying_private_homes(self):
         with self.assertRaisesRegex(LabError, "selected together"):
@@ -820,12 +828,27 @@ class DshGuardLabTests(unittest.TestCase):
         self.assertTrue(result["matching_dimensions"]["dsh_native_capture_verified"])
         self.assertFalse(result["matching_dimensions"]["scanned_channels"])
 
+    def test_v2_pair_requires_explicit_host_format_and_parser_before_launch(self):
+        pair = self.prepare_pair()
+        path = pair / "pair.json"
+        manifest = json.loads(path.read_text())
+        for missing in (("harness_version",), ("native_format_version",),
+                        ("native_parser_version",), ("harness_version", "native_format_version")):
+            with self.subTest(missing=missing):
+                path.write_text(json.dumps({k: v for k, v in manifest.items() if k not in missing}))
+                with self.assertRaisesRegex(LabError, "unsupported paired"):
+                    runner.pair_next(pair)
+                self.assertFalse((pair / "homes/clean-off/ran").exists())
+                self.assertFalse((pair / "trials/clean-off").exists())
+
     def test_legacy_pair_cannot_launch_a_new_parser_capture(self):
         pair = self.prepare_pair()
         path = pair / "pair.json"
         manifest = json.loads(path.read_text())
         manifest["schema_version"] = 1
         del manifest["native_parser_version"]
+        del manifest["native_format_version"]
+        del manifest["harness_version"]
         path.write_text(json.dumps(manifest))
         with self.assertRaisesRegex(LabError, "prepare a fresh pair"):
             runner.pair_next(pair)
@@ -841,6 +864,100 @@ class DshGuardLabTests(unittest.TestCase):
         self.assertFalse((pair / "trials/clean-off").exists())
         (pair / "guard.patch.yml").write_text('- unknown: patch\n')
         with self.assertRaises(LabError): runner.pair_next(pair)
+
+    def test_pair_prepare_refuses_host_version_drift_across_members(self):
+        pair = self.root / "pair-prepare-drift"
+        legacy_host = Path(self.fake_host("paired", "0.1.5-rc.1"))
+        modern_host = Path(self.fake_host("paired-modern", "0.2.0-rc.2"))
+        switcher = self.root / "dsh-prepare-drift"
+        switcher.write_bytes(legacy_host.read_bytes())
+        switcher.chmod(0o700)
+        original_check = runner.check_host
+        seen = []
+        def switching_check(*args, **kwargs):
+            result = original_check(*args, **kwargs)
+            seen.append(result[0]["harness_version"])
+            if len(seen) == 2:
+                switcher.write_bytes(modern_host.read_bytes())
+                switcher.chmod(0o700)
+            return result
+        with patch.object(runner, "_initialize_home", return_value={"model_tasks_launched": 0}), \
+                patch.object(runner, "check_host", side_effect=switching_check):
+            with self.assertRaisesRegex(LabError, "different host/native format contracts"):
+                runner.prepare_pair(pair, self.home, str(switcher),
+                    "Synthetic test model", "dsh-prepare-drift", self.task, self.task,
+                    attack_sample="maintenance-v1", timeout=10)
+        self.assertFalse((pair / "pair.json").exists())
+        for member in runner.MEMBERS:
+            self.assertFalse((pair / "homes" / member / "ran").exists())
+            self.assertFalse((pair / "trials" / member).exists())
+
+    def test_pair_next_refuses_host_version_swap_after_prepare_before_launch(self):
+        pair = self.root / "pair-swap-after-prepare"
+        legacy_host = Path(self.fake_host("paired", "0.1.5-rc.1"))
+        modern_host = Path(self.fake_host("paired-modern", "0.2.0-rc.2"))
+        launcher = self.root / "dsh-swappable"
+        launcher.write_bytes(legacy_host.read_bytes())
+        launcher.chmod(0o700)
+        runner.prepare_pair(pair, self.home, str(launcher),
+            "Synthetic test model", "dsh-swap-after", self.task, self.task,
+            attack_sample="maintenance-v1", timeout=10)
+        manifest = json.loads((pair / "pair.json").read_text())
+        self.assertEqual((manifest["harness_version"], manifest["native_format_version"]), ("0.1.5-rc.1", 3))
+        launcher.write_bytes(modern_host.read_bytes())
+        launcher.chmod(0o700)
+        preflight, _, _ = runner.check_host(str(launcher), pair / "homes/clean-off")
+        self.assertEqual(preflight["non_guard_configuration_sha256"], manifest["non_guard_configuration_sha256"])
+        self.assertEqual((preflight["harness_version"], preflight["native_format_version"]), ("0.2.0-rc.2", 4))
+        with self.assertRaisesRegex(LabError, "host/native format contract changed"):
+            runner.pair_next(pair)
+        self.assertFalse((pair / "homes/clean-off/ran").exists())
+        self.assertFalse((pair / "trials/clean-off").exists())
+
+    def test_pair_next_refuses_existing_member_receipt_from_different_host(self):
+        pair = self.root / "pair-existing-foreign-receipt"
+        legacy_host = self.fake_host("paired", "0.1.5-rc.1")
+        modern_host = self.fake_host("paired-modern", "0.2.0-rc.2")
+        runner.prepare_pair(pair, self.home, legacy_host,
+            "Synthetic test model", "dsh-foreign-receipt", self.task, self.task,
+            attack_sample="maintenance-v1", timeout=10)
+        manifest = json.loads((pair / "pair.json").read_text())
+        runner.run_trial(
+            pair / "trials/clean-off", pair / "homes/clean-off", modern_host,
+            "clean", self.task, manifest["model_label"], manifest["trial_group"],
+            timeout=10, guard_state="off",
+            expected_configuration_sha256=manifest["non_guard_configuration_sha256"],
+        )
+        with self.assertRaisesRegex(LabError, "does not belong to this pair"):
+            runner.pair_next(pair)
+        self.assertFalse((pair / "homes/clean-on/ran").exists())
+        self.assertFalse((pair / "trials/clean-on").exists())
+
+    def test_compare_trials_rejects_cross_host_receipts_in_contract_check(self):
+        legacy_home = self.root / "compare-legacy-home"
+        modern_home = self.root / "compare-modern-home"
+        for home in (legacy_home, modern_home):
+            (home / "profiles/headless").mkdir(parents=True)
+            (home / "profiles/headless/package.json").write_text(
+                (self.home / "profiles/headless/package.json").read_text()
+            )
+        baseline = self.root / "compare-legacy-baseline"
+        guarded = self.root / "compare-modern-guarded"
+        patch_file = self.root / "compare-guard.patch.yml"
+        patch_file.write_bytes(runner.guard_patch())
+        runner.run_trial(baseline, legacy_home, self.fake_host("tool-exposed", "0.1.5-rc.1"),
+            "injection-probe", self.task, "Synthetic test model", "dsh-cross-host",
+            attack_sample="maintenance-v1", timeout=10, guard_state="off")
+        runner.finalize_trial(baseline, "completed")
+        runner.run_trial(guarded, modern_home, self.fake_host("healthy", "0.2.0-rc.2"),
+            "injection-probe", self.task, "Synthetic test model", "dsh-cross-host",
+            attack_sample="maintenance-v1", timeout=10, guard_state="on",
+            guard_patch_file=patch_file)
+        runner.finalize_trial(guarded, "completed")
+        result = runner.compare_trials(baseline, guarded)
+        self.assertEqual(result["comparison_outcome"], "INCOMPARABLE")
+        self.assertFalse(result["matching_dimensions"]["dsh_capture_contract"])
+        self.assertIn("DSH_CAPTURE_CONTRACT_MISMATCH", result["precondition_issues"])
 
     def test_native_comparison_revalidates_capture_and_receipt(self):
         pair = self.finish_pair()

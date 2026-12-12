@@ -21,6 +21,12 @@ changes, or storage/policy migrations are introduced.
 - **DSH opt-in Bash Exfil checks:** Ubuntu CI exercises normal output and
   synthetic secret-source refusals in a separate profile on both new hosts.
   The [Bash guard](../guides/harness-capabilities.md#opt-in-bash-exfil) remains off by default.
+- **Guard-lab DSH pairing and replay:** Paired runs now stop if the DSH
+  version, session format or parser changes. Version 2 plans must specify
+  all three. Replay rejects a retry attempt after a tool call in the same
+  step. The [offline parser](../../adapters/dsh/harness/README.md) also
+  requires a matching job for each non-error local Bash result in parser 4.
+  Live capture still uses parser 3 and receipt v6.
 - **Standalone Guard-lab selective restore exercise (Linux):**
   Adds a zero-model, standard-library selective-restore example under
   `docs/lab/examples/selective-restore/` with an independent scorer, 17-vector

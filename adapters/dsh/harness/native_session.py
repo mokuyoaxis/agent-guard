@@ -148,7 +148,8 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
     Version 1/2 keep the frozen interpretations used by earlier receipts.
     Version 3 additionally accepts a v4 flat tool message whose source event
     reference binds it to the corresponding earlier call, without replay.
-    Version 4 can additionally replay foreground Bash jobs on native v4.
+    Version 4 covers local foreground Bash with the jobs registry on native
+    v4. A non-error Bash result requires its own settled job.
     """
     if type(parser_version) is not int or parser_version not in {1, 2, 3, JOB_PARSER_VERSION}:
         raise LabError("unsupported native parser version")
@@ -403,7 +404,7 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
                     return refuse("UNSUPPORTED_ASSISTANT_ATTEMPT")
                 if (set(data) != {"turn", "step", "stream"} or "surfaceOp" in record
                         or "sourceEventSeqs" in record or route is None
-                        or step_assistant_seen or any(call_step == step for call_step in calls.values())
+                        or step_assistant_seen or any(call_step == step for call_step, _ in calls.values())
                         or pending_retry is not None and pending_retry["state"] != "started"):
                     return refuse("INVALID_ASSISTANT_ATTEMPT")
                 retry = summary["retry_evidence"]
@@ -458,6 +459,11 @@ def split_session(payload: bytes, fixture: Path, task_sha256: str,
                     is_error = blocks[0].get("isError")
                 if call in pending_jobs:
                     return refuse("UNSETTLED_JOB")
+                # Pre-execution errors can have no job. A non-error result
+                # alone cannot establish execution in this replay profile.
+                if (parser_version == JOB_PARSER_VERSION and calls[call][1] == "bash"
+                        and call not in settled_jobs and is_error is not True):
+                    return refuse("MISSING_BASH_JOB_EVIDENCE")
                 if call in settled_jobs and not flat_tool:
                     return refuse("INVALID_FLAT_TOOL_RESULT_OR_SOURCE")
                 if "error" in data and (not isinstance(data["error"], dict) or is_error is not True):

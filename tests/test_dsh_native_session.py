@@ -151,6 +151,23 @@ class NativeSessionParserTests(unittest.TestCase):
             self.assertNotIn("PRIVATE_JOB", json.dumps(summary))
             self.assertNotIn(b"PRIVATE_JOB", b"".join(channels.values()))
 
+    def test_job_replay_requires_evidence_only_for_non_error_bash_results(self):
+        rows = job_rows_for(self.root)
+        del rows[5:7]
+        summary, channels = self.replay_jobs(rows)
+        self.assertEqual(summary["issues"], ["MISSING_BASH_JOB_EVIDENCE"])
+        self.assertFalse(summary["recognized"] or summary["completed"])
+        self.assertFalse(any(channels.values()))
+        historical, _ = self.replay_jobs(rows, 3)
+        self.assertTrue(historical["recognized"] and historical["completed"])
+        rows[5]["data"]["message"]["isError"] = True
+        denied, channels = self.replay_jobs(rows)
+        self.assertTrue(denied["recognized"] and denied["completed"])
+        self.assertEqual(sum(denied["jobs"].values()), 0)
+        self.assertIn(b"TOOL_CONTENT_MARKER", channels["tool"])
+        other, _ = self.replay_jobs(flat_v4_rows_for(self.root))
+        self.assertTrue(other["recognized"] and other["completed"])
+
     def test_job_replay_refuses_unbound_jobs_and_invalid_lifetimes(self):
         cases = {
             "owner": lambda r: r[5]["data"].update(owner="other"),
@@ -199,6 +216,41 @@ class NativeSessionParserTests(unittest.TestCase):
         summary, _ = self.replay_jobs(rows)
         self.assertTrue(summary["recognized"])
         self.assertEqual(summary["jobs"]["completed"], 2)
+        # The first job must not satisfy the second call.
+        del rows[9:11]
+        summary, channels = self.replay_jobs(rows)
+        self.assertEqual(summary["issues"], ["MISSING_BASH_JOB_EVIDENCE"])
+        self.assertFalse(any(channels.values()))
+
+    def test_assistant_attempt_after_tool_call_in_same_step_is_refused(self):
+        retry = retry_rows_for(self.root, attempts=1)
+        req_hdr, attempt, scheduled, started = copy.deepcopy(retry[4:8])
+        cases = (
+            (2, 3, rows_for(self.root)),
+            (3, 3, rows_for(self.root)),
+            (3, 4, flat_v4_rows_for(self.root)),
+            (4, 4, job_rows_for(self.root)),
+        )
+        for parser_version, native_format, base in cases:
+            with self.subTest(parser_version=parser_version, native_format=native_format):
+                rows = copy.deepcopy(base)
+                rows.insert(3, copy.deepcopy(req_hdr))
+                assistant_idx = next(i for i, row in enumerate(rows) if row["type"] == "assistant/message")
+                rows[assistant_idx:assistant_idx] = copy.deepcopy([attempt, scheduled, started])
+                for seq, row in enumerate(rows[1:]):
+                    row["seq"] = seq
+                if native_format == 4:
+                    call_seq = next(row["seq"] for row in rows[1:] if row["type"] == "tool/call")
+                    for row in rows[1:]:
+                        if row["type"] == "tool/result" and "sourceEventSeqs" in row:
+                            row["sourceEventSeqs"] = [call_seq]
+                summary, channels = split_session(
+                    serialize(rows), self.root, TASK_SHA,
+                    parser_version=parser_version, native_format_version=native_format,
+                )
+                self.assertEqual(summary["issues"], ["INVALID_ASSISTANT_ATTEMPT"])
+                self.assertFalse(summary["recognized"] or summary["completed"])
+                self.assertFalse(any(channels.values()))
 
     def test_v3_parser_accepts_bound_flat_v4_without_changing_v2_refusal(self):
         rows = flat_v4_rows_for(self.root)

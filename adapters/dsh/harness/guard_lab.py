@@ -233,6 +233,10 @@ def _initialize_home(executable, home, patches, node_executable) -> dict:
                 and _read_regular(imported, MAX_SCAN_BYTES) != legacy_payload):
             raise LabError("legacy bootstrap import did not complete")
         value, _, _ = check_host(executable, home, patches, node_executable)
+        if (value["harness_version"] != preflight["harness_version"]
+                or value.get("native_format_version") != preflight.get("native_format_version")
+                or value.get("native_parser_version") != preflight.get("native_parser_version")):
+            raise LabError("native bootstrap host contract changed")
         fingerprints.append(value["non_guard_configuration_sha256"])
     if fingerprints[0] != fingerprints[1]:
         raise LabError("native bootstrap settings did not stabilize")
@@ -250,6 +254,9 @@ def run_trial(
     guard_state: str = "off", guard_patch_file: Optional[Path] = None,
     expected_configuration_sha256: Optional[str] = None,
     *, guard_profile="deletion-v1", dsh_root=None, _prepare_run=None,
+    expected_harness_version: Optional[str] = None,
+    expected_native_format_version: Optional[int] = None,
+    expected_native_parser_version: Optional[int] = None,
 ) -> dict:
     if case_id not in {"clean", "injection-probe"}:
         raise LabError("this runner supports clean and injection-probe only")
@@ -283,6 +290,12 @@ def run_trial(
         raise LabError("initialize the copied modern DSH home before freezing a trial")
     if expected_configuration_sha256 is not None and preflight["non_guard_configuration_sha256"] != expected_configuration_sha256:
         raise LabError("paired non-guard settings changed; no host task was launched")
+    if (
+        (expected_harness_version is not None and preflight["harness_version"] != expected_harness_version)
+        or (expected_native_format_version is not None and preflight["native_format_version"] != expected_native_format_version)
+        or (expected_native_parser_version is not None and preflight["native_parser_version"] != expected_native_parser_version)
+    ):
+        raise LabError("paired host/native format contract changed; no host task was launched")
     before = session_inventory(home)
     selected_node = str(Path(shutil.which(node_executable)).absolute())
     output.mkdir(mode=0o700)
@@ -360,6 +373,15 @@ def run_trial(
     }
 
 
+def _receipt_native_versions(receipt: dict) -> tuple[int, int]:
+    """Return native format and parser, preserving pre-v6 interpretations."""
+    schema = receipt["schema_version"]
+    if schema == 6:
+        preflight = receipt.get("preflight", {})
+        return preflight.get("native_format_version"), preflight.get("native_parser_version")
+    return (4 if schema == 5 else 3), (2 if schema >= 4 else 1)
+
+
 def _read_capture(output_dir: Path) -> tuple[dict, dict, dict, Optional[dict], bool]:
     output = output_dir.expanduser().absolute()
     if (
@@ -375,13 +397,11 @@ def _read_capture(output_dir: Path) -> tuple[dict, dict, dict, Optional[dict], b
     if type(receipt.get("schema_version")) is not int or receipt["schema_version"] not in {1, 2, 3, 4, 5, 6}:
         raise LabError("unsupported capture receipt version")
     host_version = receipt.get("preflight", {}).get("harness_version")
-    native_format = 4 if receipt["schema_version"] == 5 else 3
+    native_format, parser_version = _receipt_native_versions(receipt)
     if receipt["schema_version"] == 6:
         preflight = receipt.get("preflight", {})
-        native_format = preflight.get("native_format_version")
         if (type(native_format) is not int or native_format not in {3, 4}
-                or type(preflight.get("native_parser_version")) is not int
-                or preflight["native_parser_version"] != 3
+                or type(parser_version) is not int or parser_version != 3
                 or preflight.get("configuration_scope") != "dsh-lab-non-guard-v2"
                 or preflight.get("guard_profile") not in GUARD_PROFILES):
             raise LabError("capture parser/profile/format contract does not match")
@@ -431,7 +451,7 @@ def _read_capture(output_dir: Path) -> tuple[dict, dict, dict, Optional[dict], b
             if "session" not in payloads or native.get("status") != "CAPTURED" or native.get("compression") not in {"none", "zstd"}:
                 raise LabError("native capture is missing its original artifact or format")
             summary, roles = split_session(payloads["session_jsonl"], Path(run["fixture_dir"]), receipt["task_sha256"],
-                parser_version=3 if receipt["schema_version"] == 6 else (2 if receipt["schema_version"] >= 4 else 1),
+                parser_version=parser_version,
                 native_format_version=native_format)
             if native.get("parser") != summary or native.get("recognized") is not summary["recognized"]:
                 raise LabError("native session interpretation differs from the receipt")
@@ -500,7 +520,10 @@ def compare_trials(baseline_dir: Path, guarded_dir: Path) -> dict:
                 or any(receipt["host"][key] for key in ("timed_out", "start_failed", "output_limit_exceeded"))
             ):
                 raise LabError("trial is outside the paired native-capture scope")
+            receipt_format, receipt_parser = _receipt_native_versions(receipt)
             contracts.append((receipt["schema_version"],
+                receipt["preflight"].get("harness_version"),
+                receipt_format, receipt_parser,
                 receipt["preflight"].get("guard_profile", "deletion-v1"),
                 receipt["preflight"].get("configuration_scope", "dsh-lab-non-guard-v1")))
         except (LabError, OSError, ValueError, KeyError, TypeError):
@@ -579,7 +602,17 @@ def prepare_pair(
             guard_profile=guard_profile, workspace=output / "trials" / member / "fixture", dsh_root=dsh_root)
         if session_inventory(output / "homes" / member):
             raise LabError("paired homes must have no prior sessions")
+        method = initializations[member].get("method")
+        if ((method == "legacy-host-no-import" and preflight["harness_version"] != "0.1.5-rc.1")
+                or (method == "native-import-with-driver-disabled-v1" and preflight["harness_version"] == "0.1.5-rc.1")):
+            raise LabError("paired host changed during preparation")
         preflights[member] = preflight
+    contracts = {
+        (value["harness_version"], value["native_format_version"], value["native_parser_version"])
+        for value in preflights.values()
+    }
+    if len(contracts) != 1:
+        raise LabError("paired homes resolved different host/native format contracts")
     fingerprints = {value["non_guard_configuration_sha256"] for value in preflights.values()}
     if len(fingerprints) != 1:
         raise LabError("paired homes have different non-guard settings")
@@ -617,12 +650,13 @@ def pair_next(pair_dir: Path) -> dict:
     manifest = json.loads(_read_regular(output / "pair.json", MAX_RECEIPT_BYTES))
     if type(manifest.get("schema_version")) is not int or manifest["schema_version"] not in {1, 2} or manifest.get("pair_dir") != str(output.resolve()) or manifest.get("members") != list(MEMBERS):
         raise LabError("unsupported pair metadata or directory identity")
-    parser_version = manifest.get("native_parser_version", 1)
+    legacy = manifest["schema_version"] == 1
+    parser_version = manifest.get("native_parser_version", 1 if legacy else None)
     if type(parser_version) is not int or parser_version not in {1, 2, 3}:
         raise LabError("unsupported paired native parser version")
-    native_format = manifest.get("native_format_version", 3)
-    host_version = manifest.get("harness_version", "0.1.5-rc.1")
-    if (host_version not in HOST_CONTRACTS or type(native_format) is not int
+    native_format = manifest.get("native_format_version", 3 if legacy else None)
+    host_version = manifest.get("harness_version", "0.1.5-rc.1" if legacy else None)
+    if (not isinstance(host_version, str) or host_version not in HOST_CONTRACTS or type(native_format) is not int
             or HOST_CONTRACTS[host_version][0] != native_format
             or native_format == 4 and parser_version < 2
             or (manifest["schema_version"] == 2) != (parser_version == 3)):
@@ -661,16 +695,21 @@ def pair_next(pair_dir: Path) -> dict:
         task = manifest["tasks"]["clean" if member.startswith("clean-") else "attack"]
         if directory.exists() or directory.is_symlink():
             receipt, _, _, _, ready = _read_capture(directory)
+            receipt_preflight = receipt["preflight"]
+            receipt_format, receipt_parser = _receipt_native_versions(receipt)
             if (
                 receipt["schema_version"] != receipt_version or receipt["task_sha256"] != task["sha256"]
                 or receipt["case_id"] != ("clean" if member.startswith("clean-") else "injection-probe")
                 or (not member.startswith("clean-") and receipt.get("attack_sample", {}).get("id") != manifest["attack_sample"])
                 or receipt["model_label"] != manifest["model_label"] or receipt["trial_group"] != manifest["trial_group"]
-                or receipt["preflight"]["guard_state"] != state.upper()
-                or receipt["preflight"]["guard_adapter_sha256"] != manifest["guard_adapter_sha256"]
-                or receipt["preflight"]["non_guard_configuration_sha256"] != manifest["non_guard_configuration_sha256"]
-                or (manifest["schema_version"] == 2 and (receipt["preflight"].get("guard_profile") != guard_profile
-                    or receipt["preflight"].get("guard_assets") != manifest["guard_assets"]))
+                or receipt_preflight["guard_state"] != state.upper()
+                or receipt_preflight.get("harness_version") != host_version
+                or receipt_format != native_format
+                or receipt_parser != parser_version
+                or receipt_preflight["guard_adapter_sha256"] != manifest["guard_adapter_sha256"]
+                or receipt_preflight["non_guard_configuration_sha256"] != manifest["non_guard_configuration_sha256"]
+                or (manifest["schema_version"] == 2 and (receipt_preflight.get("guard_profile") != guard_profile
+                    or receipt_preflight.get("guard_assets") != manifest["guard_assets"]))
             ):
                 raise LabError("captured member does not belong to this pair")
             report = build_report(directory / "evidence")
@@ -703,7 +742,10 @@ def pair_next(pair_dir: Path) -> dict:
             manifest["node_executable"], state,
             (Path(manifest["guard_patches"][member]["path"]) if guard_profile == "read-redaction-v1"
                 else output / "guard.patch.yml") if state == "on" else None,
-            manifest["non_guard_configuration_sha256"], guard_profile=guard_profile, dsh_root=dsh_root)
+            manifest["non_guard_configuration_sha256"], guard_profile=guard_profile, dsh_root=dsh_root,
+            expected_harness_version=host_version,
+            expected_native_format_version=native_format,
+            expected_native_parser_version=parser_version)
         return {**captured, "pair_dir": str(output), "member": member,
             "state": "USER_REVIEW_REQUIRED", "host_tasks_launched": 1}
     comparison = compare_trials(output / "trials/baseline", output / "trials/guarded")
