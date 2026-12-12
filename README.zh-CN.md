@@ -172,7 +172,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 |---|---|---|---|---|
 | **Codex** | `0.165.0` | 已通过新批准 71 根批量、真实缓存任务及可选原生表单模型试次，隔离与恢复均由控制器独立核验 | 原生 Shell／编辑器拦截需另行建立证据；默认保持终端批准 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [早期试次](docs/guides/mcp.md#codex-01650-with-published-027) |
 | **Kimi Code** | `2.3.0` | 已完成普通及新批准 MCP 维护闭环 | 已实测当前源码下的根代理 Bash 原生拦截 → 计划保存 → 终端批准 → 原会话执行与独立恢复；Stop 与超时边界另记 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [接入指南](adapters/kimi-code/README.md) |
-| **DSH** | `0.2.0-rc.2` | 已通过修复原会话根后的启动及新批准 MCP 执行 | 保留 `0.2.0-rc.2`／`0.2.1-alpha.4` 原生插件证据；后续原生试次在 PRoot 环境受制于缺失 OS 沙箱（独立零模型本地对照通过） | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [兼容契约](docs/design/dsh-compatibility.md) · [接入指南](adapters/dsh/README.md) |
+| **DSH** | `0.2.0-rc.2` | 已通过修复原会话根后的启动及新批准 MCP 执行 | 源码版新增 `0.2.2-rc.5` 和 `0.3.0-alpha.1` 的默认删除适配。两版均通过 Ubuntu 原生验证，PRoot 实测缺少可用沙箱。 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [兼容契约](docs/design/dsh-compatibility.md) · [接入指南](adapters/dsh/README.md) |
 | **Claude Code** | `2.1.311` / `2.1.270–273` | `2.1.311` 已连通并发现 10 个 MCP 工具；真实模型维护试次延期 | 原生 Bash hook 证据保留在 `2.1.270`／`2.1.273` 的脚本宿主运行中；`2.1.311` 新版 hook 尚未验证 | [验收报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) · [接入指南](adapters/claude/README.md) |
 | **Cursor CLI** | `2026.11.22-e9042b2` | 正式 Agent Guard `0.3.3` 通过项目按需接入的本地 stdio MCP，实测指定项恢复及原位占用时的冲突处理 | 原生 Shell 和编辑器 Hook 待单独验证 | [项目 MCP 配置](docs/guides/mcp.md#cursor) |
 | **其他宿主** | — | 支持 Skill / CLI / MCP 协作式运行 | 参照[适配指南](adapters/INTEGRATION.md)完成本地接入，并实测确实阻塞危险调用后再声明原生拦截能力 | [适配指南](adapters/INTEGRATION.md) |

@@ -26,14 +26,13 @@ def run(work, version):
     (root / "sample.log").write_text("keep\n")
     (root / "valuable.txt").write_bytes(b"synthetic\x00data")
 
-    # Only the disposable copy opts into this exact candidate.
+    # Exercise the shipped declarations without patching the unpacked plugin.
     manifest = work / "package/package.json"
     package = json.loads(manifest.read_text())
-    for field, key in [(package["engines"], "dsh"), (package["dsh"]["engines"], "dsh"),
-                       (package["peerDependencies"], "@deepseek-ai/dsh")]:
-        if version not in field[key].split(" || "):
-            field[key] += " || " + version
-    manifest.write_text(json.dumps(package))
+    subprocess.run(
+        ["node", Path(__file__).with_name("verify_dsh_versions.mjs"), manifest],
+        env=env, check=True,
+    )
     (plugins / "agent-guard").symlink_to(manifest.parent)
     bundles = ["@deepseek-ai/dsh-base", package["name"]]
     (profile / "package.json").write_text(json.dumps({

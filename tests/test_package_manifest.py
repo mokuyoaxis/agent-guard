@@ -121,7 +121,7 @@ class PackageManifestTests(unittest.TestCase):
         profile = json.loads((ROOT / "adapters/dsh/compatibility.json").read_text(
             encoding="utf-8"))
         self.assertEqual(profile["tested_versions"], [
-            "0.1.5-rc.1", "0.2.0-rc.2", "0.2.1-alpha.4"])
+            "0.1.5-rc.1", "0.2.0-rc.2", "0.2.1-alpha.4", "0.2.2-rc.5", "0.3.0-alpha.1"])
         self.assertEqual(profile["contract"]["scope"], "default-deletion-adapter")
         support = " || ".join(profile["tested_versions"])
         self.assertEqual(dsh["engines"]["dsh"], support)

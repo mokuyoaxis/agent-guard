@@ -4,13 +4,13 @@ DSH integration ships as a `dsh-plugin` bundle inside the Agent Guard package. I
 
 > [!NOTE]
 > **Native plugin vs. MCP evidence & host limits:**
-> - **Admitted DSH versions:** Native deletion interception explicitly admits `0.1.5-rc.1`, `0.2.0-rc.2` ([0.2.3 contract review](../../docs/reports/test-report-release-readiness-0.2.3.md)), and `0.2.1-alpha.4` in `0.2.6+` ([0.2.6 release notes](../../docs/releases/release-notes-0.2.6.md), [alpha.4 report](../../docs/reports/test-report-dsh-alpha4.md)). Optional native text-read protection and Lab capture keep their `0.1.5-rc.1` / `0.2.0-rc.2` boundary; see [DSH compatibility](../../docs/design/dsh-compatibility.md).
+> - **Default deletion adapter.** Agent Guard `0.3.7` admits `0.1.5-rc.1`, `0.2.0-rc.2` and `0.2.1-alpha.4`. This checkout adds `0.2.2-rc.5` and `0.3.0-alpha.1`. Optional native text-read protection and Lab capture remain limited to the first two versions. See [DSH compatibility](../../docs/design/dsh-compatibility.md).
 > - **PRoot / OS-sandbox feedback (`0.3.0`):** A [native handoff trial](../../docs/reports/test-report-maintenance-0.3.0.md#native-interception-to-mcp-handoff-2026-11-12) hit `SANDBOX_UNAVAILABLE` in DSH's `workspace-write` executor on PRoot, denying the call fail-closed; `0.3.0` surfaces this backend error explicitly alongside `CHECKER_EXECUTION_FAILED` / `STATUS_EXECUTION_FAILED` without falling back to an unconfined executor.
 > - **MCP storage with DSH session trees (`0.3.0`):** When running [explicit MCP maintenance](../../docs/reports/test-report-maintenance-0.3.0.md#host-acceptance), placing `.agent-trash` inside DSH's strict session-storage tree can conflict with JSONL layout assumptions—configure an external bucket via `--trash-root` ([MCP storage](../../docs/guides/mcp.md#select-a-fixed-quarantine-directory-030-development)).
 
 ## Install
 
-Install the exact Agent Guard release matching your tested DSH compatibility profile (`Python 3.9+` and `Git` must already be available; installing the plugin leaves the optional text-read guard off by default):
+For DSH `0.2.2-rc.5` and `0.3.0-alpha.1`, use the [source checkout](../../docs/guides/getting-started.md) with Node `24.22.3`. The published package below covers the earlier three hosts. Both paths require Python 3.9+ and Git. Native text-read protection stays off by default.
 
 ```bash
 dsh plugin --profile 'your-profile' add @mokuyoaxis/agent-guard@0.3.0

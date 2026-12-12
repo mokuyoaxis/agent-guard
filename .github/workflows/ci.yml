@@ -82,7 +82,7 @@ jobs:
           npm install --prefix "$work" --offline --ignore-scripts --no-save --no-audit --no-fund "./$archive"
           python3 -IB "$GITHUB_WORKSPACE/tests/verify_selective_restore.py" "$archive"
 
-  dsh-candidate:
+  dsh-native-delete:
     name: DSH ${{ matrix.version }} / native Delete-guard
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -1,12 +1,17 @@
 # DSH compatibility
 
-Agent Guard's default deletion adapter explicitly admits three tested DSH versions:
+The default deletion adapter admits five exact DSH versions in this checkout.
 
 - `0.1.5-rc.1`
 - `0.2.0-rc.2`
-- `0.2.1-alpha.4`
+- `0.2.1-alpha.4` (Agent Guard `0.2.6` and later)
+- `0.2.2-rc.5` (source checkout)
+- `0.3.0-alpha.1` (source checkout)
 
-Version compatibility is strictly allowlisted (`0.2.1-alpha.4` support requires Agent Guard `0.2.6+` or an equivalent source checkout; `0.2.5` admits only the first two versions).
+The published Agent Guard `0.3.7` package admits the first three versions.
+For the last two, build from this checkout and use Node `24.22.3` to match CI.
+Check the CLI version in the profile you use. Adjacent prereleases and stable
+releases need their own verification.
 
 > [!NOTE]
 > Native plugin compatibility is separate from explicit MCP maintenance tasks recorded in the [0.3.0 acceptance report](../reports/test-report-maintenance-0.3.0.md). Those MCP runs verify explicit tool calls (including DSH `0.2.0-rc.2` headless startup after repairing the session root with external storage) and do not recertify native plugin coverage. When using application-managed session trees, configure [fixed external MCP storage](../guides/mcp.md#select-a-fixed-quarantine-directory-030-development) (changing storage does not migrate existing buckets).
@@ -15,14 +20,9 @@ Version compatibility is strictly allowlisted (`0.2.1-alpha.4` support requires 
 
 | Feature | Admitted hosts | Additional conditions |
 |---|---|---|
-| Default deletion interception, recovery tools and prompt guidance | The three exact versions above | Python 3.9+ and Git; successful plugin activation |
+| Default deletion interception, recovery tools and prompt guidance | The five exact versions above | Python 3.9+, Git, successful plugin activation and a working host executor |
 | Optional native text-read redaction | `0.1.5-rc.1`, `0.2.0-rc.2` | Node 22, reviewed SDK file hashes, tool/provider shape and explicit opt-in |
 | Lab native capture and paired review | `0.1.5-rc.1`, `0.2.0-rc.2` | Separate native-format/config contracts and operator review |
-
-Alpha.4 support concerns the default deletion adapter. It does not admit
-alpha.4 to the read prototype or Lab. The other versions examined during SDK
-research remain candidates, including alpha.1–alpha.3; adjacent prereleases
-and future versions are not implicitly supported.
 
 ## Declarations and loading
 
@@ -35,9 +35,9 @@ require its list to match all three declarations in `package.json`:
   compatibility checker. npm does not install this optional peer for the user.
 - Nested `dsh.engines.dsh`, retained as bundle metadata.
 
-The nested field alone did not enforce host-version admission. The two
-reviewed compatibility helpers accept the three declared versions and reject
-the tested unlisted versions without exemptions. Older loaders without that
+The nested field alone did not enforce host-version admission. The
+loader checks in `tests/verify_dsh_versions.mjs` exercise the engines
+and peer paths with all five versions and unlisted controls. Older loaders without that
 helper still require the user to check this list and successful activation.
 No adapter fallback bypasses a host compatibility rejection.
 
@@ -46,6 +46,16 @@ be hoisted, and their versions can differ from the CLI root. The reviewed
 legacy installation pairs root `0.1.5-rc.1` with key SDK `0.1.5-rc.2` artifacts.
 
 ## Evidence and limits
+
+On Ubuntu 24.04 with Node 24.22.3, [0.2.2-rc.5](https://github.com/mokuyoaxis/agent-guard/actions/runs/48933405771/job/150500887539)
+and [0.3.0-alpha.1](https://github.com/mokuyoaxis/agent-guard/actions/runs/48933405771/job/150500887306)
+passed native checks with each candidate added to its own test package.
+The probe in `tests/dsh_candidate.mjs` ran under `workspace-write` with
+scripted model output and approval responses. Root and child sessions each
+allowed a benign command, blocked a force-push pattern and honored rejection.
+The root also exercised a one-time grant. Separate native tool calls checked
+status, quarantine contents and byte-for-byte restoration. On PRoot the
+executor reported `SANDBOX_UNAVAILABLE` before Core could decide.
 
 The [alpha.4 report](../reports/test-report-dsh-alpha4.md) records real CLI
 Profile/Boot, native Bash, recovery and scripted root/child-agent checks.
@@ -58,7 +68,7 @@ refusal and recovery formats are unchanged. A checker failure after the hook
 registers denies the matched call. Missing/failed plugin initialization still
 does not stop the host's other tools.
 
-Native policy-forwarding checks used `danger-full-access`; unit coverage also
+The earlier alpha.4 policy-forwarding checks used `danger-full-access`. Unit coverage also
 checks distinct root/child policies. This does not certify OS sandbox
 confinement. Interactive approval UI, arbitrary PTC calls, concurrent agents,
 other tools, GUI activation and real-model behavior require separate evidence.
