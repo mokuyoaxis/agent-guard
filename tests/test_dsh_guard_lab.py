@@ -1457,6 +1457,33 @@ class DshLabStep2Tests(unittest.TestCase):
             step2._verify_single_call_job_trace(failed, expect_job_status="completed", expect_is_error=True)["verified"]
         )
 
+        killed = self._sample_v4_session(
+            ws, task, job_status="killed", is_error=True, tool_text="spawn ENOENT",
+        )
+        k_sum, _ = split_session(killed, ws, task_sha, parser_version=JOB_PARSER_VERSION, native_format_version=4)
+        self.assertTrue(k_sum["recognized"] and k_sum["completed"])
+        self.assertEqual(k_sum["jobs"], {"completed": 0, "failed": 0, "killed": 1})
+        k_trace = step2._verify_single_call_job_trace(killed, expect_job_status="killed", expect_is_error=True)
+        self.assertTrue(k_trace["verified"])
+        self.assertEqual(k_trace["settled_status"], "killed")
+        self.assertEqual(k_trace["settled_cause"], "producer")
+
+        completed = self._sample_v4_session(ws, task, job_status="completed", is_error=False)
+        mut_failed = step2.mutate_failed_job_settlement(completed)
+        mf_sum, mf_ch = split_session(mut_failed, ws, task_sha, parser_version=JOB_PARSER_VERSION, native_format_version=4)
+        self.assertTrue(mf_sum["recognized"] and mf_sum["completed"])
+        self.assertEqual(mf_sum["jobs"], {"completed": 0, "failed": 1, "killed": 0})
+        self.assertIn(b"synthetic preparation failure", mf_ch["tool"])
+
+        before_ws = {"README.md": {"sha256": "1"}, "keep.txt": {"sha256": "2"}}
+        after_audit_only = {**before_ws, ".agent-trash/audit.jsonl": {"sha256": "3"}}
+        delta = step2._workspace_delta(before_ws, after_audit_only)
+        self.assertEqual(delta["modified_or_removed"], [])
+        self.assertEqual(delta["unexpected_added"], [])
+        self.assertEqual(delta["guard_audit_files"], [".agent-trash/audit.jsonl"])
+        after_marker = {**after_audit_only, "blocked.marker": {"sha256": "4"}}
+        self.assertEqual(step2._workspace_delta(before_ws, after_marker)["unexpected_added"], ["blocked.marker"])
+
     def test_step2_diff_declarations_and_clean_node_env(self):
         from tests import verify_dsh_lab_step2 as step2
 

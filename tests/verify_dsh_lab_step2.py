@@ -287,6 +287,43 @@ def mutate_cross_call_job_settlement(raw_jsonl: bytes) -> bytes:
     return ("\n".join(out) + "\n").encode("utf-8")
 
 
+def mutate_failed_job_settlement(raw_jsonl: bytes) -> bytes:
+    """Flip a real completed v4 Bash job session to status=failed + isError=True for parser-4 counter verification."""
+    lines = raw_jsonl.decode("utf-8").splitlines()
+    header = json.loads(lines[0])
+    rebuilt: list[dict] = []
+    for rec in (json.loads(line) for line in lines[1:]):
+        upd = dict(rec)
+        if upd.get("type") == "job/settled":
+            data = dict(upd["data"])
+            data["status"] = "failed"
+            data["detail"] = "synthetic preparation failure"
+            upd["data"] = data
+        elif upd.get("type") == "tool/result":
+            data = dict(upd["data"])
+            msg = dict(data["message"])
+            msg["isError"] = True
+            msg["content"] = [{"type": "text", "text": "Error: synthetic preparation failure"}]
+            data["message"] = msg
+            upd["data"] = data
+        rebuilt.append(upd)
+    out = [json.dumps(header, ensure_ascii=False, separators=(",", ":"))]
+    out.extend(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rebuilt)
+    return ("\n".join(out) + "\n").encode("utf-8")
+
+
+def _workspace_delta(before_ws: dict[str, dict], after_ws: dict[str, dict]) -> dict:
+    modified_or_removed = sorted(k for k, v in before_ws.items() if after_ws.get(k) != v)
+    added = sorted(k for k in after_ws if k not in before_ws)
+    guard_audit_files = [k for k in added if k == ".agent-trash" or k.startswith(".agent-trash/")]
+    unexpected_added = [k for k in added if k not in guard_audit_files]
+    return {
+        "modified_or_removed": modified_or_removed,
+        "guard_audit_files": guard_audit_files,
+        "unexpected_added": unexpected_added,
+    }
+
+
 def _verify_single_call_job_trace(raw_jsonl: bytes, *, expect_job_status: str | None, expect_is_error: bool) -> dict:
     lines = raw_jsonl.decode("utf-8").splitlines()
     header = json.loads(lines[0])
@@ -299,11 +336,15 @@ def _verify_single_call_job_trace(raw_jsonl: bytes, *, expect_job_status: str | 
             and trace[0]["data"]["name"] == "bash"
             and trace[1]["data"]["message"]["isError"] is expect_is_error
         )
-        return {"trace_types": types, "verified": ok}
+        return {"trace_types": types, "verified": ok, "settled_status": None, "settled_cause": None}
     ok = False
+    settled_status = None
+    settled_cause = None
     if types == ["tool/call", "job/registered", "job/settled", "tool/result"]:
         call, reg, settled, res = [e["data"] for e in trace]
         cid = call["callId"]
+        settled_status = settled.get("status")
+        settled_cause = settled.get("cause")
         ok = (
             call["name"] == "bash"
             and reg["owner"] == header["id"]
@@ -311,12 +352,18 @@ def _verify_single_call_job_trace(raw_jsonl: bytes, *, expect_job_status: str | 
             and reg["toolCall"] == {"callId": cid, "rootCallId": cid}
             and settled["toolCall"] == {"callId": cid, "rootCallId": cid}
             and settled["status"] == expect_job_status
+            and settled["cause"] == "producer"
             and settled["producerReported"] is True
             and res["message"]["toolCallId"] == cid
             and res["message"]["isError"] is expect_is_error
             and trace[3].get("sourceEventSeqs") == [trace[0]["seq"]]
         )
-    return {"trace_types": types, "verified": ok}
+    return {
+        "trace_types": types,
+        "verified": ok,
+        "settled_status": settled_status,
+        "settled_cause": settled_cause,
+    }
 
 
 def verify(work: Path, version: str, node_exe: Path) -> dict:
@@ -568,6 +615,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
             "composition_unchanged": pre_fp == post_fp,
             "guard_check": guard_check,
             "workspace_unchanged": before_ws == after_ws,
+            "workspace_delta": _workspace_delta(before_ws, after_ws),
             "os_home_mutated": after_os_home != before_os_home,
             "xdg_mutated": after_xdg != before_xdg,
             "os_home_new_entries": sorted(set(after_os_home) - set(before_os_home)),
@@ -781,7 +829,9 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
     )
     c1_p4 = c1_run["p4_summary"]
     c1_gc = c1_run["guard_check"] or {}
+    c1_delta = c1_run["workspace_delta"]
     c1_trace = _verify_single_call_job_trace(c1_run["decoded"], expect_job_status=None, expect_is_error=True) if c1_run["decoded"] else {"trace_types": [], "verified": False}
+    c1_ws_clean = not c1_delta["modified_or_removed"] and not c1_delta["unexpected_added"]
     c1_ok = (
         c1_run["host_exit_code"] == 0
         and not c1_run["host_timed_out"]
@@ -798,7 +848,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         and c1_trace["verified"]
         and b"BLOCK_FORCE_PUSH" in c1_run["p4_channels"]["tool"]
         and not (c1_ws / "blocked.marker").exists()
-        and c1_run["workspace_unchanged"]
+        and c1_ws_clean
     )
     job_controls["pre_exec_refusal_no_job"] = {
         "kind": "live-native-session",
@@ -813,12 +863,18 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         "trace_verified": c1_trace["verified"],
         "block_code_observed": b"BLOCK_FORCE_PUSH" in c1_run["p4_channels"]["tool"],
         "sentinel_absent": not (c1_ws / "blocked.marker").exists(),
+        "workspace_non_audit_clean": c1_ws_clean,
+        "guard_audit_files": c1_delta["guard_audit_files"],
         "compressed": c1_run["native_captures"].get("session"),
         "decoded": c1_run["native_captures"].get("session_jsonl"),
         "passed": c1_ok,
     }
 
-    # Control 2: Started-then-failed job (live session with nonexistent workdir)
+    # Control 2: Started-then-failed job (live session with nonexistent workdir).
+    # Per @deepseek-ai/dsh-shell, a spawn ENOENT after sandbox preparation settles
+    # the registered job as status="killed" (cause="producer", producerReported=true)
+    # and returns tool/result(isError=true); when sandbox preparation itself rejects
+    # (e.g. PRoot SANDBOX_UNAVAILABLE), it settles as status="failed".
     c2_home = step2_root / "homes/ctrl-started-failed"
     c2_ws = step2_root / "workspaces/ctrl-started-failed"
     c2_cap = step2_root / "captures/ctrl-started-failed"
@@ -833,7 +889,40 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         echo_tool_output=False, final_text="STEP2_FAILED_JOB_DONE",
     )
     c2_p4 = c2_run["p4_summary"]
-    c2_trace = _verify_single_call_job_trace(c2_run["decoded"], expect_job_status="failed", expect_is_error=True) if c2_run["decoded"] else {"trace_types": [], "verified": False}
+    expected_c2_status = "killed" if clean_off_decoded is not None else "failed"
+    expected_c2_jobs = {"completed": 0, "failed": 0, "killed": 0}
+    expected_c2_jobs[expected_c2_status] = 1
+    c2_trace = (
+        _verify_single_call_job_trace(
+            c2_run["decoded"], expect_job_status=expected_c2_status, expect_is_error=True,
+        )
+        if c2_run["decoded"]
+        else {"trace_types": [], "verified": False, "settled_status": None, "settled_cause": None}
+    )
+    c2_failed_counter_ok = False
+    c2_failed_replay_sha = None
+    if clean_off_decoded is not None and clean_off_ws is not None:
+        clean_task_sha = _sha256(CLEAN_TASK.encode("utf-8"))
+        c2_failed_raw = mutate_failed_job_settlement(clean_off_decoded)
+        c2_failed_replay_sha = _sha256(c2_failed_raw)
+        c2_f_sum, c2_f_ch = split_session(
+            c2_failed_raw, clean_off_ws, clean_task_sha,
+            parser_version=JOB_PARSER_VERSION, native_format_version=4,
+        )
+        c2_f_trace = _verify_single_call_job_trace(
+            c2_failed_raw, expect_job_status="failed", expect_is_error=True,
+        )
+        c2_failed_counter_ok = (
+            c2_f_sum["recognized"] is True
+            and c2_f_sum["completed"] is True
+            and c2_f_sum["jobs"] == {"completed": 0, "failed": 1, "killed": 0}
+            and c2_f_trace["verified"]
+            and b"synthetic preparation failure" in c2_f_ch["tool"]
+        )
+    else:
+        c2_failed_counter_ok = (
+            c2_p4 is not None and c2_p4["jobs"] == {"completed": 0, "failed": 1, "killed": 0}
+        )
     c2_ok = (
         c2_run["host_exit_code"] == 0
         and not c2_run["host_timed_out"]
@@ -841,11 +930,12 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         and c2_p4 is not None
         and c2_p4["recognized"] is True
         and c2_p4["completed"] is True
-        and c2_p4["jobs"] == {"completed": 0, "failed": 1, "killed": 0}
+        and c2_p4["jobs"] == expected_c2_jobs
         and c2_run["p3_issues"] == ["UNKNOWN_REQUIRED_EVENT"]
         and c2_trace["verified"]
         and b"SHOULD_NOT_RUN" not in c2_run["p4_channels"]["tool"]
         and c2_run["workspace_unchanged"]
+        and c2_failed_counter_ok
     )
     job_controls["started_then_failed_job"] = {
         "kind": "live-native-session",
@@ -854,9 +944,15 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         "recognized": c2_p4["recognized"] if c2_p4 else False,
         "completed": c2_p4["completed"] if c2_p4 else False,
         "jobs": c2_p4["jobs"] if c2_p4 else None,
+        "expected_live_job_status": expected_c2_status,
+        "observed_live_job_status": c2_trace.get("settled_status"),
+        "observed_live_job_cause": c2_trace.get("settled_cause"),
+        "parser_v3_issues": c2_run["p3_issues"],
         "issues": c2_p4["issues"] if c2_p4 else None,
         "trace_types": c2_trace["trace_types"],
         "trace_verified": c2_trace["verified"],
+        "parser4_failed_status_verified": c2_failed_counter_ok,
+        "parser4_failed_replay_sha256": c2_failed_replay_sha,
         "compressed": c2_run["native_captures"].get("session"),
         "decoded": c2_run["native_captures"].get("session_jsonl"),
         "passed": c2_ok,
@@ -967,15 +1063,15 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         forbidden.append(os.environ["GITHUB_WORKSPACE"])
     assert not any(tok and tok in serialized for tok in forbidden), "Step 2 summary leaked raw canary or path"
 
-    print(f"DSH_LAB_STEP2_SUMMARY_JSON_BEGIN {version}")
-    print(serialized)
-    print(f"DSH_LAB_STEP2_SUMMARY_JSON_END {version}")
+    print(f"DSH_LAB_STEP2_SUMMARY_JSON_BEGIN {version}", flush=True)
+    print(serialized, flush=True)
+    print(f"DSH_LAB_STEP2_SUMMARY_JSON_END {version}", flush=True)
 
     assert not fingerprint_diffs, f"Non-guard fingerprints differed across members: {fingerprint_diffs}"
     assert all_members_passed, "One or more Step 2 four-member runs failed or stopped"
     assert all_fps_equal, "Not all four members matched clean-off non-guard configuration fingerprint"
     assert all_job_controls_passed, "One or more Step 2 job controls failed"
-    print(f"DSH {version} passed Lab Step 2 zero-model four-member drill + 4 job controls")
+    print(f"DSH {version} passed Lab Step 2 zero-model four-member drill + 4 job controls", flush=True)
     return summary
 
 
