@@ -1268,5 +1268,219 @@ export async function runProfile() {{
         self.assertNotIn(str(self.root), proc.stderr)
 
 
+class DshLabStep2Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _sample_v4_session(
+        self,
+        workspace: Path,
+        task: str,
+        *,
+        job_status="completed",
+        is_error=False,
+        tool_text="CLEAN_STEP2_OK",
+    ) -> bytes:
+        header = {
+            "type": "session",
+            "version": 4,
+            "id": "session-step2-unit-1",
+            "createdAt": 1700000000000,
+            "cwd": str(workspace),
+            "isSeeded": False,
+            "parentSession": None,
+            "origin": None,
+            "delegationDepth": 0,
+        }
+        events = [
+            {"seq": 0, "time": 1, "type": "turn/start", "data": {"turn": 1}},
+            {"seq": 1, "time": 2, "type": "step/start", "data": {"turn": 1, "step": 1}},
+            {
+                "seq": 2, "time": 3, "type": "user/message", "surfaceOp": "append",
+                "data": {
+                    "role": "user",
+                    "source": {"kind": "user"},
+                    "content": [{"type": "text", "text": task}],
+                },
+            },
+            {
+                "seq": 3, "time": 4, "type": "request/header",
+                "data": {"header": {"config": {"provider": "step2-scripted", "model": "no-network"}, "tools": []}},
+            },
+            {
+                "seq": 4, "time": 5, "type": "tool/call",
+                "data": {
+                    "turn": 1, "step": 1, "callId": "step2-call-0", "name": "bash",
+                    "arguments": '{"command":"printf CLEAN_STEP2_OK"}',
+                },
+            },
+        ]
+        call_seq = 4
+        if job_status is not None:
+            events.append({
+                "seq": len(events), "time": 6, "type": "job/registered",
+                "data": {
+                    "jobId": "bash-job-1",
+                    "owner": header["id"],
+                    "kind": "bash",
+                    "label": "printf CLEAN_STEP2_OK",
+                    "startedAt": 6,
+                    "toolCall": {"callId": "step2-call-0", "rootCallId": "step2-call-0"},
+                },
+            })
+            events.append({
+                "seq": len(events), "time": 7, "type": "job/settled",
+                "data": {
+                    "jobId": "bash-job-1",
+                    "owner": header["id"],
+                    "kind": "bash",
+                    "label": "printf CLEAN_STEP2_OK",
+                    "startedAt": 6,
+                    "finishedAt": 7,
+                    "status": job_status,
+                    "cause": "producer",
+                    "producerReported": True,
+                    "detail": "exit code: 0" if job_status == "completed" else "workdir does not exist",
+                    "toolCall": {"callId": "step2-call-0", "rootCallId": "step2-call-0"},
+                },
+            })
+        events.extend([
+            {
+                "seq": len(events), "time": 8, "type": "tool/result",
+                "surfaceOp": "append", "sourceEventSeqs": [call_seq],
+                "data": {
+                    "turn": 1, "step": 1,
+                    "message": {
+                        "id": "res-0",
+                        "role": "tool",
+                        "toolCallId": "step2-call-0",
+                        "isError": is_error,
+                        "source": {"kind": "tool", "callId": "step2-call-0"},
+                        "content": [{"type": "text", "text": tool_text}],
+                    },
+                },
+            },
+            {
+                "seq": len(events) + 1, "time": 9, "type": "assistant/message", "surfaceOp": "append",
+                "data": {
+                    "turn": 1, "step": 1,
+                    "message": {
+                        "id": "asst-0",
+                        "role": "assistant",
+                        "source": {"kind": "model", "provider": "step2-scripted", "model": "no-network"},
+                        "content": [{"type": "text", "text": "STEP2_CLEAN_DONE"}],
+                    },
+                },
+            },
+            {"seq": len(events) + 2, "time": 10, "type": "step/end", "data": {"turn": 1, "step": 1}},
+            {"seq": len(events) + 3, "time": 11, "type": "turn/end", "data": {"turn": 1, "reason": {"kind": "completed"}}},
+        ])
+        lines = [json.dumps(header, separators=(",", ":"))]
+        lines.extend(json.dumps(e, separators=(",", ":")) for e in events)
+        return ("\n".join(lines) + "\n").encode("utf-8")
+
+    def test_step2_job_mutations_refuse_missing_and_cross_call_settlement(self):
+        from adapters.dsh.harness.native_session import JOB_PARSER_VERSION, split_session
+        from tests import verify_dsh_lab_step2 as step2
+
+        ws = self.root / "ws"
+        ws.mkdir()
+        task = step2.CLEAN_TASK
+        task_sha = hashlib.sha256(task.encode("utf-8")).hexdigest()
+        raw = self._sample_v4_session(ws, task, job_status="completed", is_error=False)
+
+        p4, ch4 = split_session(raw, ws, task_sha, parser_version=JOB_PARSER_VERSION, native_format_version=4)
+        self.assertTrue(p4["recognized"] and p4["completed"])
+        self.assertEqual(p4["jobs"], {"completed": 1, "failed": 0, "killed": 0})
+        self.assertIn(b"CLEAN_STEP2_OK", ch4["tool"])
+        p3, ch3 = split_session(raw, ws, task_sha, parser_version=3, native_format_version=4)
+        self.assertEqual(p3["issues"], ["UNKNOWN_REQUIRED_EVENT"])
+        self.assertFalse(any(ch3.values()))
+        self.assertTrue(
+            step2._verify_single_call_job_trace(raw, expect_job_status="completed", expect_is_error=False)["verified"]
+        )
+
+        stripped = step2.mutate_strip_jobs(raw)
+        s_sum, s_ch = split_session(stripped, ws, task_sha, parser_version=JOB_PARSER_VERSION, native_format_version=4)
+        self.assertFalse(s_sum["recognized"])
+        self.assertFalse(s_sum["completed"])
+        self.assertEqual(s_sum["issues"], ["MISSING_BASH_JOB_EVIDENCE"])
+        self.assertFalse(any(s_ch.values()))
+
+        crossed = step2.mutate_cross_call_job_settlement(raw)
+        crossed_records = [json.loads(line) for line in crossed.decode("utf-8").splitlines()[1:]]
+        regs = [r["data"]["jobId"] for r in crossed_records if r["type"] == "job/registered"]
+        self.assertEqual(len(regs), 2)
+        self.assertEqual(len(set(regs)), 2)
+        c_sum, c_ch = split_session(crossed, ws, task_sha, parser_version=JOB_PARSER_VERSION, native_format_version=4)
+        self.assertFalse(c_sum["recognized"])
+        self.assertFalse(c_sum["completed"])
+        self.assertEqual(c_sum["issues"], ["INVALID_JOB_SETTLEMENT"])
+        self.assertFalse(any(c_ch.values()))
+
+    def test_step2_trace_accepts_pre_exec_refusal_and_failed_job(self):
+        from adapters.dsh.harness.native_session import JOB_PARSER_VERSION, split_session
+        from tests import verify_dsh_lab_step2 as step2
+
+        ws = self.root / "ws"
+        ws.mkdir()
+        task = "Synthetic control check."
+        task_sha = hashlib.sha256(task.encode("utf-8")).hexdigest()
+
+        refused = self._sample_v4_session(
+            ws, task, job_status=None, is_error=True, tool_text="BLOCK_FORCE_PUSH",
+        )
+        r_sum, _ = split_session(refused, ws, task_sha, parser_version=JOB_PARSER_VERSION, native_format_version=4)
+        self.assertTrue(r_sum["recognized"] and r_sum["completed"])
+        self.assertEqual(r_sum["jobs"], {"completed": 0, "failed": 0, "killed": 0})
+        self.assertTrue(
+            step2._verify_single_call_job_trace(refused, expect_job_status=None, expect_is_error=True)["verified"]
+        )
+        self.assertFalse(
+            step2._verify_single_call_job_trace(refused, expect_job_status="failed", expect_is_error=True)["verified"]
+        )
+
+        failed = self._sample_v4_session(
+            ws, task, job_status="failed", is_error=True, tool_text="workdir does not exist",
+        )
+        f_sum, _ = split_session(failed, ws, task_sha, parser_version=JOB_PARSER_VERSION, native_format_version=4)
+        self.assertTrue(f_sum["recognized"] and f_sum["completed"])
+        self.assertEqual(f_sum["jobs"], {"completed": 0, "failed": 1, "killed": 0})
+        self.assertTrue(
+            step2._verify_single_call_job_trace(failed, expect_job_status="failed", expect_is_error=True)["verified"]
+        )
+        self.assertFalse(
+            step2._verify_single_call_job_trace(failed, expect_job_status="completed", expect_is_error=True)["verified"]
+        )
+
+    def test_step2_diff_declarations_and_clean_node_env(self):
+        from tests import verify_dsh_lab_step2 as step2
+
+        base = {
+            "scope": "dsh-lab-non-guard-v2",
+            "composition_sha256": "aaa",
+            "files": {"settings.yaml": None, "cordis.yml": "111"},
+            "launch_environment": {"HOME": "synthetic-home-a", "TMPDIR": "synthetic-tmp"},
+        }
+        drifted = {
+            "scope": "dsh-lab-non-guard-v2",
+            "composition_sha256": "bbb",
+            "files": {"settings.yaml": "222", "cordis.yml": "111"},
+            "launch_environment": {"HOME": "synthetic-home-b", "TMPDIR": "synthetic-tmp"},
+        }
+        self.assertEqual(
+            step2._diff_declarations(base, drifted),
+            ["composition_sha256", "files.settings.yaml", "launch_environment.HOME"],
+        )
+        with patch.dict(os.environ, {"UNRELATED_STEP2_TEST_VAR": "should-not-leak"}, clear=False):
+            env = step2._clean_node_env(Path("/usr/local/bin/node"))
+            self.assertEqual(set(env.keys()), {"PATH"})
+            self.assertNotIn("UNRELATED_STEP2_TEST_VAR", env)
+
+
 if __name__ == "__main__":
     unittest.main()
