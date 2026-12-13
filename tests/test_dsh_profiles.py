@@ -42,6 +42,18 @@ class DshProfilesTests(unittest.TestCase):
             with self.assertRaises(LabError): normalize_composition(payload, "on")
         with self.assertRaises(LabError): normalize_composition(self.base + self.guard, "off")
 
+    def test_folded_install_paths_must_match_the_local_package(self):
+        name = "  name: >-\n    " + ADAPTER.as_uri()
+        root = "    repoRoot: >-\n      " + str(ROOT)
+        folded = self.guard.decode().replace("  name: " + json.dumps(str(ADAPTER)), name)
+        folded = folded.replace("    repoRoot: " + json.dumps(str(ROOT)), root)
+        self.assertEqual(normalize_composition(self.base + folded.encode(), "on"),
+                         normalize_composition(self.base, "off"))
+        for changed in (folded.replace(name, name + ".other"), folded.replace(root, root + "/other"),
+                        folded.replace(name, name + "\n    extra"), folded.replace("    file:", "  file:")):
+            with self.assertRaises(LabError):
+                normalize_composition(self.base + changed.encode(), "on")
+
     def test_indented_literal_comments_are_configuration_not_provenance(self):
         one = self.base + b'    text: |\n      # a literal value\n'
         two = self.base + b'    text: |\n      # another literal\n'

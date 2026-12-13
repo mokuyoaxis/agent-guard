@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from core.lab import LabError, MAX_SCAN_BYTES, build_report, record_host_result, scan_bytes
+from tests import verify_dsh_lab_preflight as preflight
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1005,6 +1006,58 @@ class DshGuardLabTests(unittest.TestCase):
         next_capture = command("pair-next", "--pair-dir", str(pair))
         self.assertEqual(next_capture.returncode, 0, next_capture.stderr)
         self.assertEqual(json.loads(next_capture.stdout)["member"], "clean-on")
+
+
+class DshCandidatePreflightTests(unittest.TestCase):
+    def test_candidate_env_does_not_inherit_parent_settings(self):
+        parent = {"DEEPSEEK_API_KEY": "dummy", "NODE_OPTIONS": "--trace-warnings",
+                  "AGENT_GUARD_TRASH": "parent", "HOME": "parent", "PATH": "parent"}
+        node = ROOT / "runtime" / "node"
+        with patch.dict(os.environ, parent):
+            env = preflight._clean_node_env(node)
+        self.assertEqual(env, {"PATH": os.pathsep.join((str(node.parent.resolve()), os.defpath))})
+
+    def test_decoder_probe_budget_matches_capture(self):
+        from adapters.dsh.harness import native_session
+
+        streams = {"stdout": b'{"zstd_supported":true,"version":"test"}'}
+        result = {"exit_code": 0, "timed_out": False, "output_limit_exceeded": False}
+        with patch.object(native_session, "capture_process", return_value=(result, streams)) as capture:
+            native_session.check_decoder(sys.executable, ROOT, {})
+        self.assertEqual(capture.call_args.args[-1], native_session.DECODER_PROBE_TIMEOUT_S)
+        self.assertEqual(native_session.DECODER_PROBE_TIMEOUT_S, 10)
+
+    def test_field_matches_only_exact_value_in_expected_section(self):
+        for case in preflight.CASES:
+            marker = case["config_marker"]
+            if marker is None:
+                continue
+            section, field = marker
+            row = b"- id: " + section + b"\n  config:\n    " + field + b"\n"
+            with self.subTest(case=case["id"]):
+                self.assertTrue(preflight._has_config_field(row, marker))
+                for wrong in (row.replace(field, field + b"0"),
+                              row.replace(section, b"other"),
+                              row.replace(b"config:", b"metadata:"),
+                              row + b"    " + field + b"0\n"):
+                    self.assertFalse(preflight._has_config_field(wrong, marker))
+
+    def test_refused_import_requires_original_bytes_and_expected_exit(self):
+        init = {
+            "exit_code": 1, "timed_out": False, "output_limit_exceeded": False,
+            "legacy_file_exists_after": False, "imported_file_exists_after": True,
+            "imported_bytes_match_payload": True,
+            "stream_audit": {"refusal": {"stage": "import", "code": "IMPORT_SECTION_REJECTED"}},
+        }
+        self.assertTrue(preflight._expected_import_refusal(init))
+        for key, value in (
+            ("exit_code", 0), ("exit_code", 2), ("timed_out", True),
+            ("output_limit_exceeded", True), ("legacy_file_exists_after", True),
+            ("imported_file_exists_after", False), ("imported_bytes_match_payload", False),
+            ("stream_audit", {"refusal": None}),
+        ):
+            with self.subTest(key=key, value=value):
+                self.assertFalse(preflight._expected_import_refusal({**init, key: value}))
 
 
 class DshBootstrapInitV2Tests(unittest.TestCase):

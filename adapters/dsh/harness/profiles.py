@@ -98,23 +98,23 @@ def normalize_composition(payload: bytes, guard_state: str, *,
         if len(guards) != 1:
             raise LabError("guard-on requires exactly one known active local Guard row")
         row = guards[0]
+        # Long paths are rendered as one indented continuation. Match the
+        # exact local URI/path before comparing the rest of the Guard row.
+        folded_paths = {"  name: >-": ("    ", ADAPTER.as_uri()),
+                        "    repoRoot: >-": ("      ", config["repoRoot"])}
         if profile == "read-redaction-v1":
-            # The pinned launcher folds long path scalars onto one indented
-            # line. Accept only that exact spelling of our two bound paths.
-            expanded, index = [], 0
-            while index < len(row):
-                line = row[index]
-                key = next((key for key in ("defaultCwd", "readGuardDshRoot")
-                            if line == "    " + key + ": >-"), None)
-                if key is not None:
-                    if index + 1 >= len(row) or row[index + 1] != "      " + config[key]:
-                        raise LabError("unsupported folded Guard path")
-                    expanded.append("    " + key + ": " + json.dumps(config[key]))
-                    index += 2
-                else:
-                    expanded.append(line)
-                    index += 1
-            row = expanded
+            for key in ("defaultCwd", "readGuardDshRoot"):
+                folded_paths["    " + key + ": >-"] = ("      ", config[key])
+        expanded = []
+        lines = iter(row)
+        for line in lines:
+            if line in folded_paths:
+                indent, value = folded_paths[line]
+                if next(lines, None) != indent + value:
+                    raise LabError("unsupported folded Guard path")
+                line = line.removesuffix(">-") + json.dumps(value)
+            expanded.append(line)
+        row = expanded
         expected = [("- id: ", "agent_guard"), ("  name: ", str(ADAPTER)), ("  config:", None)]
         expected += [("    " + key + ": ", str(value).lower() if isinstance(value, bool) else str(value))
                      for key, value in config.items()]

@@ -16,6 +16,7 @@ from adapters.dsh.harness.retry_stream import (
 
 
 DECODER = Path(__file__).with_name("session_decode.mjs")
+DECODER_PROBE_TIMEOUT_S = 10
 MAX_RECORDS = 4096
 MAX_TREE_ENTRIES = 512
 PARSER_VERSION = 3
@@ -47,7 +48,9 @@ def check_decoder(executable: str, cwd: Path, environment: dict) -> tuple[dict, 
     if not selected:
         raise LabError("native DSH capture requires a Node runtime with Zstandard support")
     selected = str(Path(selected).absolute())
-    host, streams = capture_process([selected, str(DECODER), "--probe"], cwd, environment, 10)
+    host, streams = capture_process(
+        [selected, str(DECODER), "--probe"], cwd, environment, DECODER_PROBE_TIMEOUT_S,
+    )
     try:
         value = json.loads(streams["stdout"])
     except (ValueError, UnicodeError):

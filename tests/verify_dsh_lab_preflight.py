@@ -38,7 +38,7 @@ CASES = (
         "id": "valid-legacy",
         "payload": b"agent-loop:\n  maxParallelToolCalls: 3\n",
         "expected": {"0.2.2-rc.5": "PASS", "0.3.0-alpha.1": "PASS"},
-        "config_marker": b"maxParallelToolCalls: 3",
+        "config_marker": (b"agent-loop", b"maxParallelToolCalls: 3"),
         "forbidden_stderr_tokens": (b"maxParallelToolCalls", b"agent-loop"),
     },
     {
@@ -56,7 +56,7 @@ CASES = (
         "id": "persona-prefix",
         "payload": b"system-prompt:\n  personaPrefix: SYNTHETIC_PERSONA_VAL_040\n",
         "expected": {"0.2.2-rc.5": "REFUSED", "0.3.0-alpha.1": "PASS"},
-        "config_marker": b"SYNTHETIC_PERSONA_VAL_040",
+        "config_marker": (b"system-prompt", b"personaPrefix: SYNTHETIC_PERSONA_VAL_040"),
         "forbidden_stderr_tokens": (
             b"SYNTHETIC_PERSONA_VAL_040",
             b"personaPrefix",
@@ -107,13 +107,40 @@ def _sha256(data: bytes) -> str:
 
 
 def _clean_node_env(node_exe: Path) -> dict[str, str]:
-    env = dict(os.environ)
-    for key in tuple(env):
-        if key.startswith("AGENT_GUARD_"):
-            env.pop(key)
-    node_bin = str(node_exe.parent.resolve())
-    env["PATH"] = f"{node_bin}:{env.get('PATH', '')}"
-    return env
+    # The CLI uses /usr/bin/env node. Only expose the selected runtime and
+    # system tools; each case supplies its own HOME, DSH_HOME and temp paths.
+    return {"PATH": os.pathsep.join((str(node_exe.parent.resolve()), os.defpath))}
+
+
+def _has_config_field(dump: bytes, marker: tuple[bytes, bytes]) -> bool:
+    """Match a direct config field in one entry of the pinned DSH dump layout."""
+    entry, field = marker
+    in_entry = in_config = False
+    values = []
+    prefix = b"    " + field.split(b":", 1)[0] + b":"
+    for line in dump.splitlines():
+        if line.startswith(b"- "):
+            in_entry = line == b"- id: " + entry
+            in_config = False
+        elif in_entry and line.startswith(b"  ") and not line.startswith(b"    "):
+            in_config = line == b"  config:"
+        elif in_config and line.startswith(prefix):
+            values.append(line.strip())
+    return values == [field]
+
+
+def _expected_import_refusal(init: dict) -> bool:
+    # The host renames the input before applying its sections. A rejected
+    # section must preserve the original bytes even on this failure path.
+    return (
+        init["exit_code"] == 1
+        and not init["timed_out"]
+        and not init["output_limit_exceeded"]
+        and not init["legacy_file_exists_after"]
+        and init["imported_file_exists_after"]
+        and init["imported_bytes_match_payload"]
+        and init["stream_audit"]["refusal"] == {"stage": "import", "code": "IMPORT_SECTION_REJECTED"}
+    )
 
 
 def _classify_failure(res: dict, streams: dict) -> str:
@@ -219,7 +246,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
 
     sys.path.insert(0, str(pkg))
     from adapters.dsh.harness import guard_lab as lab
-    from adapters.dsh.harness.native_session import check_decoder, session_inventory
+    from adapters.dsh.harness.native_session import DECODER_PROBE_TIMEOUT_S, check_decoder, session_inventory
     from adapters.dsh.harness.profiles import configuration_fingerprint, guard_patch, normalize_composition
     from adapters.harness_support import capture_process
 
@@ -282,17 +309,17 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
             "elapsed_s": v_s,
             "exit_code": v_res["exit_code"],
             "timed_out": v_res["timed_out"],
-            "reason": "OK" if v_ok else v_reason,
+            "reason": "VERSION_MISMATCH" if v_reason == "OK" and not v_ok else v_reason,
         }
         if not v_ok:
             first_failure = {"stage": "version", "reason": stages["version"]["reason"], "exit_code": v_res["exit_code"]}
 
-        # 2. Decoder (15s internal)
+        # 2. Decoder capability probe (distinct from decoding a session).
         t0 = time.monotonic()
         try:
             dec_info, _ = check_decoder(str(node_exe), home, env)
             stages["decoder"] = {
-                "timeout_s": 15,
+                "timeout_s": DECODER_PROBE_TIMEOUT_S,
                 "elapsed_s": round(time.monotonic() - t0, 3),
                 "ok": True,
                 "decoder": dec_info.get("decoder"),
@@ -300,7 +327,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
             }
         except Exception as exc:
             stages["decoder"] = {
-                "timeout_s": 15,
+                "timeout_s": DECODER_PROBE_TIMEOUT_S,
                 "elapsed_s": round(time.monotonic() - t0, 3),
                 "ok": False,
                 "error_type": type(exc).__name__,
@@ -375,6 +402,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
                 "elapsed_s": p_s,
                 "exit_code": p_res["exit_code"],
                 "timed_out": p_res["timed_out"],
+                "output_limit_exceeded": p_res["output_limit_exceeded"],
                 "sessions": sessions_now,
                 "legacy_file_exists_after": legacy_after,
                 "imported_file_exists_after": imported_after,
@@ -412,7 +440,9 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
                 try:
                     fp = configuration_fingerprint(home, c_streams["stdout"], env, "off")
                     if case["config_marker"] is not None:
-                        effective_observed = case["config_marker"] in c_streams["stdout"]
+                        effective_observed = _has_config_field(c_streams["stdout"], case["config_marker"])
+                        if not effective_observed:
+                            c_reason = "EFFECTIVE_FIELD_MISMATCH"
                 except Exception as exc:
                     c_reason = f"FINGERPRINT_ERROR:{type(exc).__name__}"
             stages[f"pass{idx}_config_off"] = {
@@ -420,14 +450,14 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
                 "elapsed_s": c_s,
                 "exit_code": c_res["exit_code"],
                 "timed_out": c_res["timed_out"],
-                "reason": "OK" if fp else c_reason,
+                "reason": c_reason,
                 "fingerprint_sha256": fp,
                 "effective_field_observed": effective_observed,
             }
-            if not fp:
+            if c_reason != "OK":
                 error_stage = f"pass{idx}_config_off"
                 error_code = c_reason
-                first_failure = {"stage": error_stage, "reason": c_reason, "exit_code": c_res["exit_code"]}
+                first_failure = {"stage": error_stage, "reason": error_code, "exit_code": c_res["exit_code"]}
                 break
             fingerprints[f"off_{idx}"] = fp
 
@@ -459,10 +489,9 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         fp_equal = len(fingerprints) == 3 and len(set(fingerprints.values())) == 1
 
         if expected == "PASS":
-            eff_ok = (case["config_marker"] is None) or (effective_observed is True)
             actual = (
                 "PASS"
-                if (first_failure is None and passes_completed == 2 and fp_equal and eff_ok and final_sessions == 0 and all_leaks_clean)
+                if (first_failure is None and passes_completed == 2 and fp_equal and final_sessions == 0 and all_leaks_clean)
                 else "FAIL"
             )
         else:
@@ -471,9 +500,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
                 if (
                     first_failure is not None
                     and first_failure["stage"] == "pass1_init"
-                    and error_stage == "import"
-                    and error_code == "IMPORT_SECTION_REJECTED"
-                    and not first_failure.get("timed_out")
+                    and _expected_import_refusal(stages["pass1_init"])
                     and passes_completed == 0
                     and final_sessions == 0
                     and all_leaks_clean
@@ -528,7 +555,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
         "timeouts_seconds": {
             "version": VERSION_TIMEOUT_S,
             "config": CONFIG_TIMEOUT_S,
-            "decoder": 15,
+            "decoder": DECODER_PROBE_TIMEOUT_S,
             "bootstrap_per_pass": BOOTSTRAP_TIMEOUT_S,
         },
         "results": results,
@@ -557,7 +584,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
     assert summary["all_matched_expectation"], "One or more Step 1 preflight cases failed expectation"
     assert summary["all_zero_sessions"], "Bootstrap created unexpected session(s)"
     assert summary["all_leak_free"], "Bootstrap stdout/stderr leaked disallowed text"
-    print(f"DSH {version} passed Lab Step 1 formal-timeout preflight (4/4 cases, zero sessions, zero leaks)")
+    print(f"DSH {version} passed Lab Step 1 formal-timeout preflight (4/4 cases, zero sessions, no audited markers)")
     return summary
 
 
