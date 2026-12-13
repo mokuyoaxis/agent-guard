@@ -115,6 +115,7 @@ jobs:
           python3 -IB tests/verify_dsh_candidate.py "$work" "$DSH_VERSION"
           python3 -IB tests/verify_dsh_candidate.py --exfil-bash "$work" "$DSH_VERSION"
           python3 -IB tests/verify_dsh_job_session.py "$work"
+          python3 -IB tests/verify_dsh_lab_preflight.py "$work" "$DSH_VERSION"
 
   dsh-adapter-smoke:
     name: DSH adapter runtime smoke

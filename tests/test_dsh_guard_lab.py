@@ -1,5 +1,6 @@
 """DSH Lab orchestration must not credit failed or unreviewed host runs."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -1004,6 +1005,214 @@ class DshGuardLabTests(unittest.TestCase):
         next_capture = command("pair-next", "--pair-dir", str(pair))
         self.assertEqual(next_capture.returncode, 0, next_capture.stderr)
         self.assertEqual(json.loads(next_capture.stdout)["member"], "clean-on")
+
+
+class DshBootstrapInitV2Tests(unittest.TestCase):
+    BOOTSTRAP_V1 = ROOT / "adapters/dsh/harness/bootstrap_init.mjs"
+    BOOTSTRAP_V2 = ROOT / "adapters/dsh/harness/bootstrap_init_v2.mjs"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.node = shutil.which("node")
+        if not self.node:
+            self.skipTest("node is unavailable")
+
+    def _run_v2(self, *args, env=None):
+        return subprocess.run(
+            [self.node, str(self.BOOTSTRAP_V2), *args],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+
+    def _build_mock_host(self, version, *, nested, mode="ok"):
+        base = self.root / f"mock-{version}-{mode}"
+        pkg_root = base / "node_modules/@deepseek-ai/dsh"
+        dep_parent = (pkg_root / "node_modules/@deepseek-ai") if nested else (base / "node_modules/@deepseek-ai")
+        for directory in (
+            pkg_root / "lib",
+            dep_parent / "dsh-settings",
+            dep_parent / "dsh-app-boot",
+            dep_parent / "cordis",
+        ):
+            directory.mkdir(parents=True, exist_ok=True)
+        (pkg_root / "package.json").write_text(
+            json.dumps({"name": "@deepseek-ai/dsh", "version": version, "type": "module"}) + "\n",
+            encoding="utf-8",
+        )
+        (dep_parent / "dsh-settings/package.json").write_text(
+            json.dumps({"name": "@deepseek-ai/dsh-settings", "version": version, "type": "module", "main": "./index.js"}) + "\n",
+            encoding="utf-8",
+        )
+        (dep_parent / "dsh-settings/index.js").write_text(
+            f"""export class SettingsForms {{
+  async update(section, payload) {{
+    if ({json.dumps(mode)} === "reject-update") {{
+      throw new Error("SECRET_LEAK_TOKEN_991 at {str(self.root)} field=personaPrefix");
+    }}
+    return {{ section, payload }};
+  }}
+  async importLegacyDocument() {{
+    try {{
+      await this.update("system-prompt", {{ personaPrefix: "SECRET_LEAK_TOKEN_991" }});
+    }} catch {{
+      // Mirror host catching per-section errors quietly.
+    }}
+  }}
+}}
+""",
+            encoding="utf-8",
+        )
+        (dep_parent / "dsh-app-boot/package.json").write_text(
+            json.dumps({"name": "@deepseek-ai/dsh-app-boot", "version": version, "type": "module", "main": "./index.js"}) + "\n",
+            encoding="utf-8",
+        )
+        (dep_parent / "dsh-app-boot/index.js").write_text(
+            "export function loadLayeredEnv(name) { return { APP: name }; }\n",
+            encoding="utf-8",
+        )
+        (dep_parent / "cordis/package.json").write_text(
+            json.dumps({"name": "@deepseek-ai/cordis", "version": "4.0.0", "type": "module", "main": "./index.js"}) + "\n",
+            encoding="utf-8",
+        )
+        (dep_parent / "cordis/index.js").write_text(
+            'export const Context = { root: Symbol.for("mock.cordis.root") };\n',
+            encoding="utf-8",
+        )
+        root_expr = (
+            '{ [Context.root]: { loader: { async await() { await runImport(); } } } }'
+            if version == "0.3.0-alpha.1"
+            else '{ root: { loader: { async await() { await runImport(); } } } }'
+        )
+        shutdown_throw = (
+            'if (code !== 0) throw new Error("SHUTDOWN_LEAK_TOKEN_992 " + import.meta.url);'
+            if mode == "shutdown-throws"
+            else ""
+        )
+        skip_import = "true" if mode == "no-import" else "false"
+        (pkg_root / "lib/profile-boot.js").write_text(
+            f"""import {{ SettingsForms }} from "@deepseek-ai/dsh-settings";
+import {{ Context }} from "@deepseek-ai/cordis";
+export async function runProfile() {{
+  const forms = new SettingsForms();
+  const runImport = async () => {{
+    if (!{skip_import}) {{
+      await forms.importLegacyDocument();
+    }}
+  }};
+  return {{
+    ctx: {root_expr},
+    shutdown: {{
+      async shutdown(code) {{
+        {shutdown_throw}
+        return code;
+      }},
+    }},
+  }};
+}}
+""",
+            encoding="utf-8",
+        )
+        return pkg_root
+
+    def test_legacy_bootstrap_init_and_host_contracts_remain_unchanged(self):
+        v1_sha = hashlib.sha256(self.BOOTSTRAP_V1.read_bytes()).hexdigest()
+        self.assertEqual(
+            v1_sha,
+            "f5decb542c65c58804825cc92d3ce2719632b1781c54c1a42e2c03d3f1e03fcd",
+        )
+        self.assertEqual(set(runner.HOST_CONTRACTS.keys()), {"0.1.5-rc.1", "0.2.0-rc.2"})
+
+    def test_bootstrap_v2_refuses_bad_args_and_unsupported_versions_without_leaks(self):
+        patch_a = str(self.root / "a.yml")
+        patch_b = str(self.root / "b.yml")
+        cases = [
+            ((), "INVALID_ARGUMENTS"),
+            (("relative/root", patch_a, patch_b), "INVALID_ARGUMENTS"),
+            ((str(self.root), "relative.yml", patch_b), "INVALID_ARGUMENTS"),
+            ((str(self.root / "missing-pkg"), patch_a, patch_b), "MANIFEST_UNREADABLE"),
+        ]
+        for args, expected_code in cases:
+            with self.subTest(args=args):
+                proc = self._run_v2(*args)
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(proc.stdout, "")
+                self.assertEqual(
+                    proc.stderr,
+                    f"DSH Lab bootstrap v2 refused: stage=arguments code={expected_code}.\n",
+                )
+                self.assertNotIn(str(self.root), proc.stderr)
+        for bad_version in ("0.2.0-rc.2", "0.2.1-alpha.4", "0.4.0-alpha.1"):
+            with self.subTest(version=bad_version):
+                pkg = self.root / f"bad-{bad_version}"
+                pkg.mkdir()
+                (pkg / "package.json").write_text(
+                    json.dumps({"name": "@deepseek-ai/dsh", "version": bad_version}) + "\n",
+                    encoding="utf-8",
+                )
+                proc = self._run_v2(str(pkg), patch_a, patch_b)
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(proc.stdout, "")
+                self.assertEqual(
+                    proc.stderr,
+                    "DSH Lab bootstrap v2 refused: stage=arguments code=UNSUPPORTED_VERSION.\n",
+                )
+                self.assertNotIn(str(self.root), proc.stderr)
+
+    def test_bootstrap_v2_hoisted_rc5_and_nested_alpha1_mock_success_and_redacted_failures(self):
+        patch_a = str(self.root / "baseline.patch.yml")
+        patch_b = str(self.root / "bootstrap.patch.yml")
+        for version, nested in (("0.2.2-rc.5", False), ("0.3.0-alpha.1", True)):
+            with self.subTest(version=version, case="ok"):
+                pkg = self._build_mock_host(version, nested=nested, mode="ok")
+                proc = self._run_v2(str(pkg), patch_a, patch_b)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout, "")
+                self.assertEqual(proc.stderr, "")
+            with self.subTest(version=version, case="reject-update"):
+                pkg = self._build_mock_host(version, nested=nested, mode="reject-update")
+                proc = self._run_v2(str(pkg), patch_a, patch_b)
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(proc.stdout, "")
+                self.assertEqual(
+                    proc.stderr,
+                    "DSH Lab bootstrap v2 refused: stage=import code=IMPORT_SECTION_REJECTED.\n",
+                )
+                self.assertNotIn("SECRET_LEAK_TOKEN_991", proc.stderr)
+                self.assertNotIn(str(self.root), proc.stderr)
+                self.assertNotIn("personaPrefix", proc.stderr)
+            with self.subTest(version=version, case="no-import"):
+                pkg = self._build_mock_host(version, nested=nested, mode="no-import")
+                proc = self._run_v2(str(pkg), patch_a, patch_b)
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(proc.stdout, "")
+                self.assertEqual(
+                    proc.stderr,
+                    "DSH Lab bootstrap v2 refused: stage=import code=IMPORT_NOT_INVOKED.\n",
+                )
+        pkg_shutdown = self._build_mock_host("0.2.2-rc.5", nested=False, mode="shutdown-throws")
+        # Force import failure + shutdown throw simultaneously by patching settings.
+        settings_path = pkg_shutdown.parent / "dsh-settings/index.js"
+        settings_path.write_text(
+            settings_path.read_text(encoding="utf-8").replace(
+                '"shutdown-throws" === "reject-update"', "true"
+            ),
+            encoding="utf-8",
+        )
+        proc = self._run_v2(str(pkg_shutdown), patch_a, patch_b)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stdout, "")
+        self.assertEqual(
+            proc.stderr,
+            "DSH Lab bootstrap v2 refused: stage=import code=IMPORT_SECTION_REJECTED.\n",
+        )
+        self.assertNotIn("SHUTDOWN_LEAK_TOKEN_992", proc.stderr)
+        self.assertNotIn(str(self.root), proc.stderr)
 
 
 if __name__ == "__main__":
