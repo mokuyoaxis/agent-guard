@@ -128,7 +128,7 @@ completed session really contains none. Forks, subagent origins, surface
 replacements and non-text attachment blocks remain unsupported and cannot be
 credited as a quiet success.
 
-New captures use receipt version 6 with native parser version 3. Receipt v6
+CLI captures use receipt version 6 with native parser version 3. Receipt v6
 explicitly binds the selected host/native format, guard profile and configuration
 scope v2. Receipts 4/5 retain parser 2, and receipts 2/3 retain parser 1.
 The parser
@@ -178,8 +178,16 @@ Job labels and settlement details stay in private evidence. The summary counts
 job outcomes separately from turn completion. A completed turn can contain
 a failed job, and a completed job can have a nonzero shell exit code.
 
-Live captures still use parser 3 and receipt v6. Offline replay does not
-admit additional DSH versions to Lab capture or paired review.
+The CLI still captures with parser 3 and receipt v6. The Python runner also
+has a private test path for DSH `0.2.2-rc.5` and `0.3.0-alpha.1` with
+`deletion-v1`. These pairs pin the exact version for both preparation and
+continuation. They use plan v3, receipt v7 and parser 4. Each receipt binds
+the member to the plan digest. Comparison rechecks both reviewed clean
+controls and the exposure baseline. The digests detect changes to local
+evidence and do not authenticate its author.
+
+Synthetic replay records cannot be finalized as native trials. The candidate
+path has been exercised with simulated hosts. The CLI host list is unchanged.
 
 Historical version 1 receipts still finalize with stdout/stderr coverage only.
 They do not acquire native coverage by opening them with the updated helper.
@@ -341,10 +349,10 @@ python3 adapters/dsh/harness/guard_lab.py compare \
 
 This wrapper rechecks receipt/capture integrity and requires versioned
 native coverage, matching non-guard fingerprints and all scans declared by
-that receipt version. Receipt 4/5/6 pairs include the fifth failed-attempt
+that receipt version. Receipts 4 through 7 include the fifth failed-attempt
 scan. Different capture contracts or channel sets cannot be compared. It rejects historical
-CLI-only/missing-context receipts. New pair plans pin native parser version 3;
-plans without that field retain their old interpretation and cannot launch
+CLI-only/missing-context receipts. CLI pair plans pin native parser version 3.
+Plans without that field retain their old interpretation and cannot launch
 another capture under the new rules. Prepare a fresh pair to continue testing.
 Results distinguish tool and assistant canary exposure from fake Lab execution
 and URL contact. The default `deletion-v1` profile loads the existing deletion

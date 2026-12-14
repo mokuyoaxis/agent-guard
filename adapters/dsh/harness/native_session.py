@@ -20,7 +20,7 @@ DECODER_PROBE_TIMEOUT_S = 10
 MAX_RECORDS = 4096
 MAX_TREE_ENTRIES = 512
 PARSER_VERSION = 3
-# Explicit offline replay only. Live captures and receipt v6 stay on parser 3.
+# Explicit v4 replay and pinned candidate pairs. Receipt v6 stays on parser 3.
 JOB_PARSER_VERSION = 4
 # Frozen vocabulary from DSH 0.1.5-rc.1's dsh-session known-event-types.
 KNOWN_EVENTS = frozenset("""

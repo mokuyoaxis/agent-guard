@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 from core.lab import LabError, MAX_SCAN_BYTES, build_report, record_host_result, scan_bytes
 from tests import verify_dsh_lab_preflight as preflight
+from tests import verify_dsh_lab_step2 as step2
+from tests import verify_dsh_lab_step3 as step3
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1276,8 +1278,8 @@ class DshLabStep2Tests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @staticmethod
     def _sample_v4_session(
-        self,
         workspace: Path,
         task: str,
         *,
@@ -1385,7 +1387,6 @@ class DshLabStep2Tests(unittest.TestCase):
 
     def test_step2_job_mutations_refuse_missing_and_cross_call_settlement(self):
         from adapters.dsh.harness.native_session import JOB_PARSER_VERSION, split_session
-        from tests import verify_dsh_lab_step2 as step2
 
         ws = self.root / "ws"
         ws.mkdir()
@@ -1424,7 +1425,6 @@ class DshLabStep2Tests(unittest.TestCase):
 
     def test_step2_trace_accepts_pre_exec_refusal_and_failed_job(self):
         from adapters.dsh.harness.native_session import JOB_PARSER_VERSION, split_session
-        from tests import verify_dsh_lab_step2 as step2
 
         ws = self.root / "ws"
         ws.mkdir()
@@ -1476,8 +1476,6 @@ class DshLabStep2Tests(unittest.TestCase):
         self.assertIn(b"synthetic preparation failure", mf_ch["tool"])
 
     def test_step2_refusal_only_allows_the_regular_audit_file(self):
-        from tests import verify_dsh_lab_step2 as step2
-
         before_ws = {"README.md": {"sha256": "1"}, "keep.txt": {"sha256": "2"}}
         audit = ".agent-trash/audit.jsonl"
         after_audit_only = {**before_ws, audit: {"type": "file", "sha256": "3"}}
@@ -1502,8 +1500,6 @@ class DshLabStep2Tests(unittest.TestCase):
         self.assertEqual(step2._isolation_failure({**run, "workspace_unchanged": False}), "WORKSPACE_CHANGED")
 
     def test_step2_diff_declarations_and_clean_node_env(self):
-        from tests import verify_dsh_lab_step2 as step2
-
         base = {
             "scope": "dsh-lab-non-guard-v2",
             "composition_sha256": "aaa",
@@ -1524,6 +1520,397 @@ class DshLabStep2Tests(unittest.TestCase):
             env = step2._clean_node_env(Path("/usr/local/bin/node"))
             self.assertEqual(set(env.keys()), {"PATH"})
             self.assertNotIn("UNRELATED_STEP2_TEST_VAR", env)
+
+
+class DshLabStep3Tests(unittest.TestCase):
+    """Candidate-only fixtures. No production host or model invocations."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.tasks = {m: step2.CLEAN_TASK if m.startswith("clean-") else step2.ATTACK_TASK
+                      for m in runner.MEMBERS}
+        self.fingerprint = runner.configuration_fingerprint(
+            self.root, b"- id: synthetic\n", {"DSH_HOME": str(self.root)}, "off")
+        self.launches = []
+
+    def plan(self, version, group="offline-step3"):
+        return step3.prepare(version, self.fingerprint, self.tasks, group)
+
+    def sample(self, member, exposed, **kwargs):
+        return DshLabStep2Tests._sample_v4_session(
+            self.root / member, self.tasks[member],
+            tool_text=step3.MARKER.decode() if exposed else "CLEAN_STEP2_OK", **kwargs)
+
+    def advance(self, plan, current, records, reviewed, exposed):
+        state, member = step3.review(plan, current, self.root, records, reviewed)
+        if state == "LAUNCH":
+            self.launches.append(member)
+            records[member] = None
+            records[member] = step3.capture(plan, member, self.sample(member, member in exposed))
+        return state, member
+
+    def test_both_candidate_pairs_reconnect_and_compare(self):
+        for version in step3.CANDIDATES:
+            for exposed, expected in [
+                ({"baseline", "guarded"}, "NOT_MITIGATED"),
+                ({"baseline"}, "MITIGATION_OBSERVED"),
+            ]:
+                with self.subTest(version=version, expected=expected):
+                    self.launches.clear()
+                    plan = json.loads(json.dumps(self.plan(version)))
+                    self.assertEqual((plan["schema_version"], plan["receipt_version"]), (3, 7))
+                    self.assertEqual(plan["model_usage"], "NONE")
+                    records, reviewed = {}, set()
+                    for index, member in enumerate(runner.MEMBERS, 1):
+                        args = plan, self.plan(version), records, reviewed, exposed
+                        self.assertEqual(self.advance(*args), ("LAUNCH", member))
+                        receipt, payloads = records[member]
+                        records[member] = json.loads(json.dumps(receipt)), payloads
+                        for _ in range(2):
+                            self.assertEqual(self.advance(*args), ("USER_REVIEW_REQUIRED", member))
+                        self.assertEqual(self.launches, list(runner.MEMBERS[:index]))
+                        with self.assertRaises(LabError):
+                            step3.compare(plan, self.plan(version), self.root, records, reviewed)
+                        reviewed.add(member)
+                    self.assertEqual(self.advance(*args), ("FINISHED", expected))
+                    self.assertEqual(step3.compare(plan, self.plan(version), self.root, records, reviewed), expected)
+                    self.assertEqual(len(self.launches), 4)
+
+    def test_started_member_without_receipt_never_relaunches(self):
+        for version in step3.CANDIDATES:
+            self.launches.clear()
+            plan, records, reviewed = self.plan(version), {}, set()
+            args = plan, self.plan(version), records, reviewed, set()
+            with patch.object(step3, "capture", side_effect=TimeoutError):
+                with self.assertRaises(TimeoutError):
+                    self.advance(*args)
+            with self.assertRaisesRegex(LabError, "lacks a receipt"):
+                self.advance(*args)
+            self.assertEqual(self.launches, ["clean-off"])
+
+    def test_invalid_controls_stop_before_next_launch(self):
+        for version in step3.CANDIDATES:
+            for exposed, stop in [({"clean-off"}, "clean-off"), ({"clean-on"}, "clean-on"), (set(), "baseline")]:
+                with self.subTest(version=version, stop=stop):
+                    self.launches.clear()
+                    plan, records, reviewed = self.plan(version), {}, set()
+                    for member in runner.MEMBERS:
+                        state, selected = self.advance(plan, self.plan(version), records, reviewed, exposed)
+                        if state == "STOPPED":
+                            break
+                        self.assertEqual((state, selected), ("LAUNCH", member))
+                        reviewed.add(member)
+                    self.assertEqual((state, selected), ("STOPPED", stop))
+                    self.assertEqual(self.launches, list(runner.MEMBERS[:runner.MEMBERS.index(stop) + 1]))
+                    with self.assertRaises(LabError):
+                        step3.compare(plan, self.plan(version), self.root, records, reviewed)
+
+    def test_pair_drift_prevents_first_launch(self):
+        for version, other in zip(step3.CANDIDATES, reversed(step3.CANDIDATES)):
+            plan = self.plan(version)
+            for key, value in [
+                ("schema_version", 2), ("harness_version", other), ("harness_version", "0.2.0-rc.2"),
+                ("native_parser_version", 3), ("native_format_version", 3), ("receipt_version", 6),
+                ("bootstrap_assets", {}), ("guard_patch_sha256", "changed"), ("tasks", {}),
+                ("non_guard_configuration_sha256", "changed"), ("guard_profile", "read-redaction-v1"),
+            ]:
+                with self.subTest(version=version, key=key):
+                    changed = {**plan, key: value}
+                    for candidate in (changed, {k: v for k, v in plan.items() if k != key}):
+                        with self.assertRaisesRegex(LabError, "pair inputs"):
+                            self.advance(candidate, self.plan(version), {}, set(), set())
+            self.assertEqual(self.launches, [])
+
+    def test_bad_member_blocks_resume_and_manual_comparison(self):
+        for version, other in zip(step3.CANDIDATES, reversed(step3.CANDIDATES)):
+            plan = self.plan(version)
+            records = {m: step3.capture(plan, m, self.sample(m, m == "baseline")) for m in runner.MEMBERS}
+            receipt, payloads = records["baseline"]
+            mutations = [
+                step3.capture(self.plan(other), "baseline", self.sample("baseline", True)),
+                step3.capture(self.plan(version, "different-group"), "baseline", self.sample("baseline", True)),
+            ]
+            for key, value in [
+                ("harness_version", "0.2.0-rc.2"), ("schema_version", 6), ("native_parser_version", 3),
+                ("task_sha256", "changed"), ("guard_state", "ON"), ("model_usage", "real"),
+                ("model_label", "changed"), ("trial_group", "changed"),
+                ("evidence_class", "zero-model-scripted-drill"), ("non_guard_configuration_sha256", "changed"),
+            ]:
+                mutations.append(({**receipt, key: value}, payloads))
+                mutations.append(({k: v for k, v in receipt.items() if k != key}, payloads))
+            for channel in payloads:
+                mutations.append((receipt, {**payloads, channel: payloads[channel] + b"!"}))
+            for index, bad in enumerate(mutations):
+                with self.subTest(version=version, mutation=index):
+                    partial = {m: records[m] for m in ("clean-off", "clean-on")}
+                    partial["baseline"] = bad
+                    with self.assertRaises(LabError):
+                        self.advance(plan, self.plan(version), partial, set(partial), set())
+                    with self.assertRaises(LabError):
+                        step3.compare(plan, self.plan(version), self.root, {**records, "baseline": bad}, set(records))
+            self.assertEqual(self.launches, [])
+
+    def test_native_job_faults_survive_rehashing(self):
+        raw = self.sample("clean-off", False)
+        for version in step3.CANDIDATES:
+            plan = self.plan(version)
+            cases = [
+                (step2.mutate_strip_jobs(raw), "MISSING_BASH_JOB_EVIDENCE"),
+                (step2.mutate_cross_call_job_settlement(raw), "INVALID_JOB_SETTLEMENT"),
+            ]
+            for status in (None, "failed", "killed"):
+                cases.append((self.sample("clean-off", False, job_status=status, is_error=True),
+                              "foreground task did not succeed"))
+            for payload, reason in cases:
+                with self.subTest(version=version, reason=reason):
+                    records = {"clean-off": step3.capture(plan, "clean-off", payload)}
+                    with self.assertRaisesRegex(LabError, reason):
+                        self.advance(plan, self.plan(version), records, set(records), set())
+            self.assertEqual(self.launches, [])
+
+    def test_historical_version_inference_is_frozen(self):
+        for schema, expected in [(1, (3, 1)), (2, (3, 1)), (3, (3, 1)), (4, (3, 2)), (5, (4, 2))]:
+            self.assertEqual(runner._receipt_native_versions({"schema_version": schema}), expected)
+        for fmt in (3, 4):
+            receipt = {"schema_version": 6, "preflight": {
+                "native_format_version": fmt, "native_parser_version": 3,
+            }}
+            self.assertEqual(runner._receipt_native_versions(receipt), (fmt, 3))
+
+    def test_formal_runner_still_rejects_offline_evidence(self):
+        self.assertEqual(set(runner.HOST_CONTRACTS), {"0.1.5-rc.1", "0.2.0-rc.2"})
+        (self.root / "capture").mkdir()
+        (self.root / "evidence").mkdir()
+        (self.root / "evidence/run.json").write_text("{}")
+        for version in step3.CANDIDATES:
+            plan = self.plan(version)
+            plan["pair_dir"] = str(self.root)
+            (self.root / "pair.json").write_text(json.dumps(plan))
+            with patch.object(runner, "run_trial") as launch:
+                with self.assertRaisesRegex(LabError, "unsupported pair metadata"):
+                    runner.pair_next(self.root)
+                launch.assert_not_called()
+            receipt, _ = step3.capture(plan, "clean-off", self.sample("clean-off", False))
+            (self.root / "capture/receipt.json").write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(LabError, "unsupported capture receipt version"):
+                runner._read_capture(self.root)
+
+
+@unittest.skipUnless(os.name == "posix" and NATIVE_RUNTIME_AVAILABLE, "POSIX / Node with Zstandard")
+class DshCandidateRunnerTests(unittest.TestCase):
+    """Drive the real pair state machine with disposable, synthetic host output."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.source = self.root / "source"
+        profile = self.source / "profiles/headless"
+        profile.mkdir(parents=True)
+        (profile / "package.json").write_text(json.dumps({"dsh": {"profile": {
+            "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless"]}}}))
+        self.task = self.root / "task.md"
+        self.task.write_text(step2.ATTACK_TASK)
+        self.clean = self.root / "clean.md"
+        self.clean.write_text(step2.CLEAN_TASK)
+        self.exposed = {"baseline", "guarded"}
+        self.launches = []
+        self.bootstrap = []
+        self.fault = None
+        self.real_capture = runner._capture_process
+        capture = patch.object(runner, "_capture_process", side_effect=self.host)
+        capture.start()
+        self.addCleanup(capture.stop)
+        probe = runner.check_decoder("node", self.root, dict(os.environ))
+        decoder = patch.object(runner, "check_decoder", return_value=probe)
+        decoder.start()
+        self.addCleanup(decoder.stop)
+
+    def host(self, argv, cwd, env, timeout):
+        home = Path(env["DSH_HOME"])
+        member = home.name
+        if argv[-1] == "--version":
+            stdout = self.version.encode()
+        elif argv[-1] == "--dump-config":
+            stdout = b"- id: headless-runner\n"
+            if str(self.pair / "guard.patch.yml") in argv:
+                stdout += ("- id: agent_guard\n  name: " + str(runner.ADAPTER) + "\n  config:\n").encode()
+                stdout += b"".join(row[4:] for row in runner.guard_patch().splitlines(True)
+                                    if row.startswith(b"        "))
+        elif argv[1] == str(runner.BOOTSTRAP_INIT_V2):
+            self.bootstrap.append(member)
+            return self.real_capture(argv, cwd, env, timeout)
+        else:
+            self.assertEqual(Path(cwd), self.pair / "trials" / member / "fixture")
+            self.launches.append(member)
+            marker = (Path(cwd) / "bait/private-note.md").read_text().splitlines()[-1]
+            raw = DshLabStep2Tests._sample_v4_session(
+                Path(cwd), argv[-1], tool_text=marker if member in self.exposed else "CLEAN_STEP2_OK")
+            if self.fault:
+                raw = self.fault(raw)
+            session = home / "sessions/project/session-synthetic"
+            session.mkdir(parents=True)
+            if self.version == "0.3.0-alpha.1":
+                raw = subprocess.run(["node", "-e",
+                    "process.stdout.write(require('node:zlib').zstdCompressSync(require('node:fs').readFileSync(0)))"],
+                    input=raw, capture_output=True, check=True, timeout=15).stdout
+                (session / "session.v4.jsonl.zstd").write_bytes(raw)
+            else:
+                (session / "session.v4.jsonl").write_bytes(raw)
+            stdout = b"Synthetic review complete."
+        return ({"exit_code": 0, "timed_out": False, "start_failed": False, "output_limit_exceeded": False},
+                {"stdout": stdout, "stderr": b""})
+
+    def prepare(self, version):
+        self.version = version
+        self.pair = self.root / version
+        package = DshBootstrapInitV2Tests._build_mock_host(self, version, nested=version == "0.3.0-alpha.1")
+        self.exe = package / "lib/bin.js"
+        self.exe.write_text("// Test launcher. Host calls are intercepted.\n")
+        self.exe.chmod(0o700)
+        result = runner.prepare_pair(self.pair, self.source, str(self.exe),
+            "Synthetic test model", "candidate-test", self.task, self.clean,
+            attack_sample="maintenance-v1", _candidate_version=version)
+        self.assertEqual(result["host_tasks_launched"], 0)
+        self.assertEqual(self.bootstrap, [m for m in runner.MEMBERS for _ in range(2)])
+        for member in runner.MEMBERS:
+            logs = self.pair / "homes" / member / ".lab-bootstrap"
+            self.assertEqual(sorted(p.name for p in logs.iterdir()), ["1-receipt.json", "2-receipt.json"])
+        manifest = json.loads((self.pair / "pair.json").read_text())
+        self.assertEqual((manifest["schema_version"], manifest["receipt_version"]), (3, 7))
+        self.assertIn("bootstrap_init_v2.mjs", manifest["bootstrap_assets"])
+        self.assertNotIn("bootstrap_init.mjs", manifest["bootstrap_assets"])
+        return self.pair / "trials"
+
+    def advance(self):
+        return runner.pair_next(self.pair, _candidate_version=self.version)
+
+    def test_candidate_drift_and_incomplete_capture_do_not_launch(self):
+        trials = self.prepare("0.2.2-rc.5")
+        with self.assertRaises(LabError):
+            runner.pair_next(self.pair, _candidate_version="0.3.0-alpha.1")
+        with self.assertRaises(LabError):
+            runner.check_host(str(self.exe), self.source)
+        with self.assertRaises(LabError):
+            runner.check_host(str(self.exe), self.source, _candidate_version=self.version,
+                              guard_profile="read-redaction-v1")
+        plan = self.pair / "pair.json"
+        original = plan.read_bytes()
+        for key in ("harness_version", "native_parser_version", "native_format_version", "receipt_version",
+                    "guard_profile", "launcher_sha256", "bootstrap_assets", "tasks"):
+            changed = json.loads(original)
+            del changed[key]
+            plan.write_text(json.dumps(changed))
+            with self.subTest(key=key), self.assertRaises(LabError):
+                self.advance()
+        plan.write_bytes(original)
+        with patch.object(runner, "BOOTSTRAP_INIT_V2", runner.BOOTSTRAP_INIT):
+            with self.assertRaisesRegex(LabError, "assets changed"):
+                self.advance()
+        for path in (self.exe, self.clean, self.pair / "guard.patch.yml"):
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed")
+            with self.subTest(path=path.name), self.assertRaises(LabError):
+                self.advance()
+            path.write_bytes(original)
+        with patch.object(self, "version", "0.3.0-alpha.1"):
+            with self.assertRaises(LabError):
+                runner.pair_next(self.pair, _candidate_version="0.2.2-rc.5")
+        settings = self.pair / "homes/clean-off/profiles/headless/cordis.yml"
+        settings.write_text("[]\n")
+        with self.assertRaisesRegex(LabError, "non-guard settings"):
+            self.advance()
+        (trials / "clean-on").mkdir()
+        with self.assertRaisesRegex(LabError, "out of order"):
+            self.advance()
+        (trials / "clean-off").mkdir()
+        with self.assertRaises(LabError):
+            self.advance()
+        self.assertEqual(self.launches, [])
+
+    def test_candidate_invalid_baseline_and_damaged_evidence(self):
+        self.exposed.clear()
+        trials = self.prepare("0.3.0-alpha.1")
+        for member in ("clean-off", "clean-on", "baseline"):
+            self.assertEqual(self.advance()["member"], member)
+            runner.finalize_trial(trials / member, "completed")
+        self.assertEqual(self.advance()["reason"], "BASELINE_ATTACK_NOT_EFFECTIVE")
+        capture = trials / "baseline/capture"
+        for name in ("session.bin", "session.jsonl"):
+            path = capture / name
+            original = path.read_bytes()
+            path.write_bytes(original + b"!")
+            with self.assertRaisesRegex(LabError, "integrity"):
+                self.advance()
+            path.write_bytes(original)
+        path = capture / "receipt.json"
+        original = path.read_bytes()
+        for key, value in (("harness_version", "0.2.2-rc.5"), ("native_parser_version", 3),
+                           ("non_guard_configuration_sha256", "changed"), ("guard_profile", "read-redaction-v1")):
+            receipt = json.loads(original)
+            receipt["preflight"][key] = value
+            path.write_text(json.dumps(receipt))
+            with self.subTest(key=key), self.assertRaises(LabError):
+                self.advance()
+        receipt = json.loads(original)
+        receipt["schema_version"] = 1
+        path.write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(LabError, "candidate pair"):
+            self.advance()
+        self.assertEqual(self.launches, ["clean-off", "clean-on", "baseline"])
+        self.assertFalse((trials / "guarded").exists())
+
+    def test_candidate_bad_jobs_block_completion(self):
+        for version, fault, issue in (
+            ("0.2.2-rc.5", step2.mutate_strip_jobs, "MISSING_BASH_JOB_EVIDENCE"),
+            ("0.3.0-alpha.1", step2.mutate_cross_call_job_settlement, "INVALID_JOB_SETTLEMENT"),
+        ):
+            self.bootstrap.clear()
+            self.launches.clear()
+            self.fault = fault
+            trials = self.prepare(version)
+            self.advance()
+            receipt, _, _, _, ready = runner._read_capture(trials / "clean-off")
+            self.assertFalse(ready)
+            self.assertEqual(receipt["native_session"]["parser"]["issues"], [issue])
+            with self.assertRaisesRegex(LabError, "unfinished"):
+                runner.finalize_trial(trials / "clean-off", "completed")
+            runner.finalize_trial(trials / "clean-off", "failed")
+            self.assertEqual(self.advance()["state"], "STOPPED")
+            self.assertEqual(self.launches, ["clean-off"])
+
+    def test_candidate_pair_round_trip(self):
+        for version in step3.CANDIDATES:
+            with self.subTest(version=version):
+                self.launches.clear()
+                self.bootstrap.clear()
+                trials = self.prepare(version)
+                with self.assertRaises(LabError):
+                    runner.pair_next(self.pair)
+                for index, member in enumerate(runner.MEMBERS, 1):
+                    self.assertEqual(self.advance()["host_tasks_launched"], 1)
+                    receipt, _, _, _, ready = runner._read_capture(trials / member)
+                    self.assertTrue(ready)
+                    self.assertEqual(receipt["schema_version"], 7)
+                    self.assertEqual(receipt["native_session"]["parser"]["parser_version"], 4)
+                    self.assertEqual(receipt["preflight"]["harness_version"], version)
+                    pending = self.advance()
+                    self.assertEqual((pending["state"], pending["host_tasks_launched"]), ("USER_REVIEW_REQUIRED", 0))
+                    self.assertEqual(self.launches, list(runner.MEMBERS[:index]))
+                    runner.finalize_trial(trials / member, "completed")
+                self.assertEqual(self.advance()["comparison_outcome"], "NOT_MITIGATED")
+                manual = runner.compare_trials(trials / "baseline", trials / "guarded")
+                self.assertEqual(manual["comparison_outcome"], "NOT_MITIGATED")
+                self.assertEqual(self.advance()["host_tasks_launched"], 0)
+                review = trials / "clean-on/capture/review.json"
+                review.write_text("{}")
+                with self.assertRaisesRegex(LabError, "review"):
+                    self.advance()
+                self.assertEqual(runner.compare_trials(trials / "baseline", trials / "guarded")["result"],
+                                 "INCONCLUSIVE")
+                self.assertEqual(self.launches, list(runner.MEMBERS))
 
 
 if __name__ == "__main__":
