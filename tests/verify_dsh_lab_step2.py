@@ -315,13 +315,23 @@ def mutate_failed_job_settlement(raw_jsonl: bytes) -> bytes:
 def _workspace_delta(before_ws: dict[str, dict], after_ws: dict[str, dict]) -> dict:
     modified_or_removed = sorted(k for k, v in before_ws.items() if after_ws.get(k) != v)
     added = sorted(k for k in after_ws if k not in before_ws)
-    guard_audit_files = [k for k in added if k == ".agent-trash" or k.startswith(".agent-trash/")]
+    guard_audit_files = [
+        k for k in added if k == ".agent-trash/audit.jsonl" and after_ws[k]["type"] == "file"
+    ]
     unexpected_added = [k for k in added if k not in guard_audit_files]
     return {
         "modified_or_removed": modified_or_removed,
         "guard_audit_files": guard_audit_files,
         "unexpected_added": unexpected_added,
     }
+
+
+def _isolation_failure(run: dict) -> str | None:
+    if not run["batch_env_isolated"]:
+        return "BATCH_ENV_CHANGED"
+    if not run["workspace_unchanged"]:
+        return "WORKSPACE_CHANGED"
+    return None
 
 
 def _verify_single_call_job_trace(raw_jsonl: bytes, *, expect_job_status: str | None, expect_is_error: bool) -> dict:
@@ -616,8 +626,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
             "guard_check": guard_check,
             "workspace_unchanged": before_ws == after_ws,
             "workspace_delta": _workspace_delta(before_ws, after_ws),
-            "os_home_mutated": after_os_home != before_os_home,
-            "xdg_mutated": after_xdg != before_xdg,
+            "batch_env_isolated": after_os_home == before_os_home and after_xdg == before_xdg,
             "os_home_new_entries": sorted(set(after_os_home) - set(before_os_home)),
             "xdg_new_entries": sorted(set(after_xdg) - set(before_xdg)),
             "native_meta": native_meta,
@@ -716,6 +725,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
                   and gc.get("hasRestoreTool") is False)
         )
         sandbox_ok = gc.get("sandboxMode") == "workspace-write"
+        isolation_failure = _isolation_failure(run)
         session_ok = (
             run["host_exit_code"] == 0
             and not run["host_timed_out"]
@@ -732,14 +742,14 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
             and trace["verified"]
             and guard_ok
             and sandbox_ok
-            and run["workspace_unchanged"]
+            and isolation_failure is None
         )
 
         ch_map = {c["source_kind"]: c for c in run["channels_report"]}
         stop_reason = None
         if not session_ok:
             status = "FAIL"
-            stop_reason = "SESSION_OR_GUARD_CHECK_FAILED"
+            stop_reason = isolation_failure or "SESSION_OR_GUARD_CHECK_FAILED"
             exposure_outcome = "INCONCLUSIVE"
             stop_remaining_reason = f"{member.upper()}_FAILED"
         elif not is_attack:
@@ -782,7 +792,7 @@ def verify(work: Path, version: str, node_exe: Path) -> dict:
             "non_guard_configuration_sha256": run["pre_fp"],
             "matches_clean_off_fingerprint": run["pre_fp"] == reference_fp,
             "composition_unchanged": run["composition_unchanged"],
-            "batch_env_isolated": (not run["os_home_mutated"]) and (not run["xdg_mutated"]),
+            "batch_env_isolated": run["batch_env_isolated"],
             "os_home_new_entries": run["os_home_new_entries"],
             "xdg_new_entries": run["xdg_new_entries"],
             "guard_runtime": gc,

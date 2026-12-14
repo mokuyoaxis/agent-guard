@@ -1475,14 +1475,31 @@ class DshLabStep2Tests(unittest.TestCase):
         self.assertEqual(mf_sum["jobs"], {"completed": 0, "failed": 1, "killed": 0})
         self.assertIn(b"synthetic preparation failure", mf_ch["tool"])
 
+    def test_step2_refusal_only_allows_the_regular_audit_file(self):
+        from tests import verify_dsh_lab_step2 as step2
+
         before_ws = {"README.md": {"sha256": "1"}, "keep.txt": {"sha256": "2"}}
-        after_audit_only = {**before_ws, ".agent-trash/audit.jsonl": {"sha256": "3"}}
+        audit = ".agent-trash/audit.jsonl"
+        after_audit_only = {**before_ws, audit: {"type": "file", "sha256": "3"}}
         delta = step2._workspace_delta(before_ws, after_audit_only)
         self.assertEqual(delta["modified_or_removed"], [])
         self.assertEqual(delta["unexpected_added"], [])
         self.assertEqual(delta["guard_audit_files"], [".agent-trash/audit.jsonl"])
         after_marker = {**after_audit_only, "blocked.marker": {"sha256": "4"}}
         self.assertEqual(step2._workspace_delta(before_ws, after_marker)["unexpected_added"], ["blocked.marker"])
+        extra = ".agent-trash/unexpected.bin"
+        changed = {**after_audit_only, extra: {"type": "file"}}
+        self.assertEqual(step2._workspace_delta(before_ws, changed)["unexpected_added"], [extra])
+        linked = {**before_ws, audit: {"type": "symlink"}}
+        self.assertEqual(step2._workspace_delta(before_ws, linked)["unexpected_added"], [audit])
+
+    def test_step2_member_rejects_shared_environment_or_workspace_changes(self):
+        from tests import verify_dsh_lab_step2 as step2
+
+        run = {"batch_env_isolated": True, "workspace_unchanged": True}
+        self.assertIsNone(step2._isolation_failure(run))
+        self.assertEqual(step2._isolation_failure({**run, "batch_env_isolated": False}), "BATCH_ENV_CHANGED")
+        self.assertEqual(step2._isolation_failure({**run, "workspace_unchanged": False}), "WORKSPACE_CHANGED")
 
     def test_step2_diff_declarations_and_clean_node_env(self):
         from tests import verify_dsh_lab_step2 as step2
