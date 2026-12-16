@@ -1,5 +1,9 @@
 # agent-guard adapter for DeepSeek Harness
 
+For foreground Bash **results**, see the separate [controlled launcher](../../docs/guides/controlled-dsh.md)
+in the development tree. It requires DSH `0.3.0-alpha.1` and a pinned installation.
+Loading the ordinary plugin does not enable it.
+
 DSH integration ships as a `dsh-plugin` bundle inside the Agent Guard package. It maps the Decision Protocol onto DSH's native lifecycle hooks, delegates deletion verdicts to shared Python Core (`skills/delete-guard/scripts/check.py`), and includes an opt-in bounded worker for native text-read redaction.
 
 > [!NOTE]
@@ -90,9 +94,11 @@ config:
 This prototype pins Node 22 and exact runtime entry-file SHA-256 values.
 CLI `0.1.5-rc.1` uses the reviewed `0.1.5-rc.2` tool/local-FS artifacts;
 CLI `0.2.0-rc.2` uses reviewed `0.2.0-rc.2` tools and local or sandbox FS.
-The current local legacy installation has a different filesystem-tool hash
-and is correctly refused for this optional feature; its default deletion path
-still passes. Wrong versions/artifacts, missing services, an
+For the older CLI, the guard accepts two exact `dsh-tool-fs` entry files,
+the original reviewed build and the npm `0.1.5-rc.2` build. The SDK version
+must still match even when another release ships identical JavaScript.
+See the [native read checks](../../docs/design/dsh-compatibility.md#native-read-checks).
+Wrong versions/artifacts, missing services, an
 unsupported read schema/finalizer, or an unavailable Core worker refuse
 initialization with `READ_GUARD_STARTUP_REFUSED`. The worker and Core must
 belong to the same package/checkout; `repoRoot` cannot redirect this feature

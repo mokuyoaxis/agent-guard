@@ -15,6 +15,17 @@ actions and records evidence under the documented audit contracts. It is
 with the same OS privileges as the guard can bypass it. See
 [docs/design/threat-model.md](docs/design/threat-model.md) before relying on it.
 
+## Controlled DSH (development)
+
+The [optional launcher](docs/guides/controlled-dsh.md) checks both streams
+of supported foreground Bash results before DSH records them for the model.
+Truncated output can still be present in raw subprocess logs. Protect the
+account state directory and review logs before sharing. Command arguments,
+other tools, outbound connections and the final answer are outside this filter.
+Use a trusted host installation, workspace and provider. The host sandbox
+can report partial enforcement. Stop if the installation drifts and review
+its origin before replacing the profile. Never put a credential in the task.
+
 ## Expected scanner hits on this repository
 
 This repository documents, tests, and demonstrates destructive commands -

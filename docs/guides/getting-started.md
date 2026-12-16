@@ -57,6 +57,11 @@ For the tarball, see [GitHub Releases (`0.3.8`)](https://github.com/mokuyoaxis/a
 
 ## Set up a coding agent
 
+For a single headless task with foreground Bash result screening, follow
+[Controlled DSH](controlled-dsh.md) ([中文](controlled-dsh.zh-CN.md)).
+This development entry is separate from the published 0.3.8 commands and
+the standard DSH plugin. It requires its own host installation and account setup.
+
 Use the [copyable setup prompt](agent-setup-prompt.md) together with the full package root, workspace path, and authorized configuration scope. It targets **Codex, DSH, Claude Code, and Kimi Code**, and guides local adaptation on other hosts ([integration requirements](../../adapters/INTEGRATION.md)).
 
 Recommended layering:

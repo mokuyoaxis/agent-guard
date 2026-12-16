@@ -33,6 +33,8 @@ Core 与适配器构成上述模块的共享底座。若事故已经发生，可
 ## 工作机制与能力边界
 
 - **行为引导与真实拦截分离：** Skill 为 Agent 提供操作纪律，自动拦截则依赖宿主实际加载的兼容 hook（如 `PreToolUse` 或 DSH 插件）及其覆盖的工具路径。可选本地 MCP 适配器暴露显式维护工具，不会拦截绕过它的原生命令或编辑器操作。
+- DSH 启用 [`exfilBashGuard`](adapters/dsh/README.md#opt-in-bash-exfil) 后，会**在执行前检查 Bash 命令参数**。这项检查不会对标准输出、标准错误或宿主保存的日志做脱敏。
+- 开发版另提供 [`agent-guard-dsh` 受控入口](docs/guides/controlled-dsh.zh-CN.md)，在**前台 Bash 结果**写入会话历史和下一次模型请求前检查两路输出，保留简短诊断和已确认的退出码。仅支持指定宿主组合，普通 `dsh` 行为不变。宿主底层日志仍可能保留原文。
 - **工程可靠性基建，而非 OS 沙箱：** Agent Guard 与 Agent 运行在**同一操作系统权限级别**。它的目标是兜住常见失误——工作目录错位、命令误展开、意外外发——而非隔离同权限的恶意进程（详见[威胁模型](docs/design/threat-model.md)）。
 - **受支持破坏性操作不确定即收紧（Fail-closed）：** 各链路共用统一决策协议（`ALLOW · SANITIZE · RELOCATE · SNAPSHOT · ASK · BLOCK`，聚合优先级 `BLOCK > ASK > RELOCATE/SNAPSHOT > SANITIZE > ALLOW`）。当识别到受支持的破坏性操作（或无法解析的引号／语法），且无法静态确定其目标或效果时——例如包含未解析变量、命令替换、间接 Shell 解释器或经标准输入传入目标列表的删除命令——系统拒绝猜测并返回 `BLOCK`；未命中受支持破坏性模式的普通命令（例如输出 `$PWD` 或 `$(pwd)`）仍返回 `ALLOW_NOOP`（详见[策略契约](skills/delete-guard/references/policy.md)）。
 - **额度按工作区根目录生效：** Delete-guard 的预算、速率限制与保护路径通过工作区根目录的 `.agent-guard/delete-policy.json` 统一管理；同一仓库内的应用和库共用该策略，未设置字段沿用内置默认值（详见[工作区配置](docs/guides/deletion-limits.md#configuration-and-defaults)）。

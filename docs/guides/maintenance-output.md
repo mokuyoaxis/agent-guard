@@ -1,5 +1,11 @@
 # Maintenance overviews, details and result summaries
 
+[Controlled DSH](controlled-dsh.md) reports Bash execution separately from
+output disclosure. A confirmed exit code can accompany a withheld result.
+If execution is unconfirmed, inspect the workspace and recovery records
+before retrying. Neither a command exit code nor a model answer is a
+quarantine or restoration receipt.
+
 Large cleanup batches can cover hundreds or thousands of candidate paths, which quickly overwhelms both terminal output and agent context windows if printed raw on every call. Agent Guard formats Cleanup proposals, `safe_delete` receipts, `restore`, and `gc` through a shared Core output layer (`0.3.0+`; absent from `0.2.9`) so operators and agents can inspect structured **overviews** first, paginate **details** when needed, and read receipt-derived **execution summaries** after mutations.
 
 Reading these views inspects stored plans and public receipts without rescanning workspace files or changing plan IDs, admission state, or approvals. For operator authorization, terminal confirmation (`--approve` / `--execute`) prints and revalidates the complete selected list directly—in `0.3.1+`, listing permanent deletions before quarantine moves with readable paths and exact logical bytes, and for more than 20 selected roots opening with a top-level directory summary plus a complete owner-read-only list (under `.agent-guard/cleanup-reviews/`, or a private temporary directory outside the workspace for full-workspace execution) that expands every row on Enter before accepting `APPROVE` or `EXECUTE`—whereas the optional [Codex host form](mcp.md#host-confirmation-030-development) displays summary counts, logical size estimates, workspace, and the `host_approval.review.file` path so the operator can open the exported complete Markdown list, review the selected targets, and confirm in the form (Core revalidates before issuing the task in both flows). Runtime checks and host acceptance are recorded in [maintenance acceptance](../reports/test-report-maintenance-0.3.0.md).
