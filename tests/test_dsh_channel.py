@@ -1,8 +1,10 @@
 """No host installation, network access or external model is required."""
 import os
+import socket
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 if os.name == "posix":
     from adapters.dsh.controlled import channel
@@ -63,6 +65,27 @@ class TaskChannel(unittest.TestCase):
     def test_status_after_authorization(self):
         self.assertEqual(self.exchange("interrupt"), channel.Outcome(130, "INTERRUPTED", True))
         self.assertEqual(self.exchange("redirect"), channel.Outcome(1, "REDIRECT_REFUSED", True))
+
+    def test_read_error_after_host_received_authorization(self):
+        makefile = socket.socket.makefile
+        received = []
+
+        def failing_reply(sock, mode):
+            stream = makefile(sock, mode)
+            read = stream.read
+
+            def fail():
+                received.append(read())
+                raise OSError("synthetic reply failure")
+
+            stream.read = fail
+            return stream
+
+        with patch.object(socket.socket, "makefile", failing_reply):
+            outcome = self.exchange("long")
+        self.assertEqual(len(received), 1)
+        self.assertTrue(received[0].startswith(b'["answer",'))
+        self.assertEqual(outcome, channel.Outcome(1, "RESULT_UNCONFIRMED", True))
 
     def test_interrupt_during_final_check_is_before_submission(self):
         def interrupt():

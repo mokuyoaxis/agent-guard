@@ -36,6 +36,10 @@ def main(root):
               'if [ -n "${AGENT_GUARD_DSH_API_KEY+x}" ]; then exit 42; fi\n'
               f'echo "{token}"\necho "diagnostic {token}" >&2\nexit 1\n')
     (work / "fixture.sh").write_text(script)
+    # Both refusal targets are directories. Neither command can remove them.
+    (work / "fixture").mkdir()
+    commands = ["bash fixture.sh", "rm -- .", "cd fixture && rm -- .nested"]
+    (work / "fixture/.nested").mkdir()
     requests = []
 
     class Provider(BaseHTTPRequestHandler):
@@ -45,11 +49,11 @@ def main(root):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append((self.path, self.headers.get("Authorization") == "Bearer " + key, body))
-            first = len(requests) == 1
+            step = len(requests) - 1
             delta = {"role": "assistant"}
-            if first:
-                args = {"command": "bash fixture.sh", "description": "Check synthetic diagnostics"}
-                delta["tool_calls"] = [dict(index=0, id="check", type="function",
+            if step < len(commands):
+                args = {"command": commands[step], "description": "Check synthetic diagnostics"}
+                delta["tool_calls"] = [dict(index=0, id=f"check{step}", type="function",
                                             function=dict(name="bash", arguments=json.dumps(args)))]
             else:
                 delta["content"] = answer
@@ -60,7 +64,7 @@ def main(root):
                              model=body["model"], choices=[choice])
                 return "data: " + json.dumps(event) + "\n\n"
 
-            data = (chunk(delta, None) + chunk({}, "tool_calls" if first else "stop")
+            data = (chunk(delta, None) + chunk({}, "tool_calls" if "tool_calls" in delta else "stop")
                     + "data: [DONE]\n\n").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -98,21 +102,25 @@ def main(root):
         finally:
             server.shutdown()
 
-    assert len(requests) == 2
+    assert len(requests) == 4
     assert all(path == "/v1/chat/completions" and auth for path, auth, _ in requests)
     assert all(s not in str(requests) for s in (key, token))
     assert any(m["role"] == "user" and m["content"] == [{"type": "text", "text": task}]
                for m in requests[0][2]["messages"])
-    reply = requests[1][2]["messages"][-1]["content"]
+    replies = [body["messages"][-1]["content"] for _, _, body in requests[1:]]
+    reply, denied, asked = replies
     assert reply.count("ghp_<REDACTED>") == 2 and "diagnostic" in reply and "[exit code: 1]" in reply
     assert (work / "runs").read_text() == "1\n"
+    assert "[agent-guard] BLOCKED [BLOCK_PROTECTED_PATH]" in denied
+    assert "[agent-guard] COMPOUND_CWD_DELETE:" in asked
+    assert "approval unavailable in headless mode" in asked
     session, = states.rglob("*.zstd")
     js = 'process.stdout.write(require("zlib").zstdDecompressSync(require("fs").readFileSync(process.argv[1])))'
     data = subprocess.check_output(["node", "-e", js, session])
     assert all(s.encode() not in data for s in (key, token))
-    result, = [e["data"]["message"] for e in map(json.loads, data.splitlines()) if e["type"] == "tool/result"]
-    assert result["content"][0]["text"] == reply
-    print("Installed DSH launcher passed: 2 loopback requests, 1 command, 1 session, both streams redacted")
+    results = [e["data"]["message"] for e in map(json.loads, data.splitlines()) if e["type"] == "tool/result"]
+    assert [result["content"][0]["text"] for result in results] == replies
+    print("Installed DSH launcher passed: 4 loopback requests, both streams redacted, deny and ask preserved")
 
 
 if __name__ == "__main__":

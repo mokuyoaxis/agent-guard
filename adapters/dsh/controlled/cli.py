@@ -85,10 +85,9 @@ def run(generation, task):
     command = [host.node, "--no-global-search-paths", HERE / "run.mjs",
                host.executable, generation.url, task]
     key = os.environ.get(KEY, "")
-    if not key:
-        raise Refused("CREDENTIAL_MISSING")
-    if not key.isascii() or not key.isprintable() or key.strip() != key:
-        raise Refused("CREDENTIAL_INVALID")
+    error = channel.credential_error(key)
+    if error:
+        raise Refused(error)
     directory = Path(tempfile.mkdtemp(dir=generation.state, prefix="session-"))
     outcome = channel.exchange(command, cwd=Path.cwd(), env=host_environment(generation, directory),
                                key=key, before_submit=recheck)
