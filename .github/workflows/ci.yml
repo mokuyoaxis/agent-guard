@@ -118,6 +118,38 @@ jobs:
           python3 -IB tests/verify_dsh_lab_preflight.py "$work" "$DSH_VERSION"
           python3 -IB tests/verify_dsh_lab_step2.py "$work" "$DSH_VERSION"
 
+  dsh-controlled:
+    name: DSH controlled launcher / installed npm package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the packed launcher and locked host, then run a loopback task
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          archive="$(npm pack --silent --ignore-scripts --pack-destination "$work")"
+          cd "$work"
+          sha256sum "$archive"
+          npm install --prefix "$work/guard" --offline --ignore-scripts --no-audit --no-fund "./$archive"
+          mkdir host
+          cp guard/node_modules/@mokuyoaxis/agent-guard/adapters/dsh/controlled/host-package-lock.json host/package-lock.json
+          printf '%s\n' '{"dependencies":{"@deepseek-ai/dsh":"0.3.0-alpha.1"}}' > host/package.json
+          npm ci --prefix "$work/host" --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund
+          python3 -IB "$GITHUB_WORKSPACE/tests/verify_dsh_controlled_install.py" "$work"
+          node "$GITHUB_WORKSPACE/tests/verify_dsh_transport.mjs" "$work/guard/node_modules/@mokuyoaxis/agent-guard" "$work/host/node_modules/.bin/dsh"
+
   dsh-adapter-smoke:
     name: DSH adapter runtime smoke
     runs-on: ubuntu-latest
@@ -131,6 +163,8 @@ jobs:
           python-version: "3.11"
       - name: Import and initialize adapter with mocked host services
         run: npm run test:dsh
+      - name: Check controlled Bash output and worker failures
+        run: node tests/test_dsh_bash_result.mjs
       - name: Cross-check dotenv config-edit fixtures against Node 22 parseEnv
         env:
           AGENT_GUARD_REQUIRE_NODE22: "1"

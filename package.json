@@ -22,6 +22,7 @@
   "bin": {
     "agent-guard-install-skill": "./install_skill.py",
     "agent-guard-doctor": "./doctor.py",
+    "agent-guard-dsh": "./adapters/dsh/controlled/cli.py",
     "agent-guard-live-sentinel": "./live_sentinel.py",
     "agent-guard-lab": "./guard_lab.py",
     "agent-guard-check": "./skills/delete-guard/scripts/check.py",

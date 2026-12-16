@@ -39,7 +39,7 @@ class PackageManifestTests(unittest.TestCase):
                 self.assertTrue(os.access(target, os.X_OK))
                 self.assertEqual(
                     target.read_text(encoding="utf-8").splitlines()[0],
-                    "#!/usr/bin/env python3",
+                    "#!/usr/bin/env -S python3 -IB" if command == "agent-guard-dsh" else "#!/usr/bin/env python3",
                 )
 
     def test_live_sentinel_bin_is_not_a_silent_noop(self):
@@ -74,7 +74,6 @@ class PackageManifestTests(unittest.TestCase):
                          "./skills/exfil-guard/scripts/safe_read.py")
         self.assertEqual(self.manifest["bin"]["agent-guard-config-edit"],
                          "./skills/exfil-guard/scripts/edit_config.py")
-        self.assertEqual(len(self.manifest["bin"]), 17)
         completed = subprocess.run(
             [sys.executable, str(ROOT / self.manifest["bin"]["agent-guard-safe-read"]), "--help"],
             cwd=ROOT, text=True, capture_output=True, check=False)
@@ -91,6 +90,24 @@ class PackageManifestTests(unittest.TestCase):
         self.assertIn("--apply", edit_help.stdout)
         self.assertIn("--key", edit_help.stdout)
         self.assertIn("--type", edit_help.stdout)
+
+    def test_controlled_dsh_launcher_and_install_lock(self):
+        self.assertEqual(len(self.manifest["bin"]), 18)
+        self.assertEqual(self.manifest["bin"]["agent-guard-dsh"], "./adapters/dsh/controlled/cli.py")
+        directory = ROOT / "adapters/dsh/controlled"
+        if os.name == "posix" and ((ROOT / "package.json").stat().st_mode & 0o444) == 0o444:
+            for name in ("host-lock.json", "host-package-lock.json"):
+                self.assertEqual((directory / name).stat().st_mode & 0o444, 0o444, name)
+        packages = json.loads((directory / "host-package-lock.json").read_bytes())["packages"]
+        runtime = json.loads((directory / "host-lock.json").read_bytes())["packages"]
+        host = "@deepseek-ai/dsh"
+        self.assertEqual(packages[""]["dependencies"], {host: runtime[host]["version"]})
+        for name, entry in runtime.items():
+            self.assertEqual(packages["node_modules/" + name]["version"], entry["version"], name)
+        for name, entry in packages.items():
+            if name:
+                self.assertTrue(entry["resolved"].startswith("https://registry.npmjs.org/"), name)
+                self.assertTrue(entry["integrity"].startswith("sha512-"), name)
 
     def test_guard_lab_bin_exposes_only_the_user_controller(self):
         self.assertEqual(
