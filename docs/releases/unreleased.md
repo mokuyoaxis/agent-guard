@@ -2,15 +2,30 @@
 
 <a id="current-unreleased-scope"></a>
 
-No unreleased feature changes sit ahead of **[0.3.8](release-notes-0.3.8.md)**
-yet.
+No unreleased changes are listed after [0.4.0](release-notes-0.4.0.md).
 
 ## Published maintenance history
 
-The next section ships in **[0.3.8](release-notes-0.3.8.md)** (absent from
-published `0.3.7`). Before registry installation, verify the exact
-[GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.8)
-and [npm version](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.8).
+## [0.4.0](release-notes-0.4.0.md) — Controlled DSH and Bash output
+
+- **Foreground Bash results.** The optional [`agent-guard-dsh` launcher](../guides/controlled-dsh.md)
+  screens stdout and stderr before DSH records a result for the model.
+  A failed command can still return a useful diagnostic. If either stream
+  is truncated, the launcher withholds both bodies and reports the exit
+  status when confirmed. Raw host logs can retain the original output.
+  The launcher requires Ubuntu 24.04 x86_64, Node 24.22.3 and the pinned
+  DSH `0.3.0-alpha.1` installation. Ordinary `dsh` is unchanged.
+- **Guard-lab.** [Five scripted sessions](../reports/dsh-bash-results-2026-12.md)
+  compare tool results in the next request and stored history, with a
+  separate check of raw logs. The [candidate host checks](../../adapters/dsh/harness/README.md)
+  cover startup, registered Bash jobs and replay. Formal Lab capture still
+  supports DSH `0.1.5-rc.1` and `0.2.0-rc.2`.
+- **Native text reads.** The [opt-in read guard](../design/dsh-compatibility.md)
+  also accepts the verified npm entry file for `dsh-tool-fs` SDK `0.1.5-rc.2`
+  with CLI `0.1.5-rc.1` on Node 22. The previous digest remains valid.
+
+The five supported DSH versions for default deletion, deletion approvals,
+recovery behavior and MCP tools remain unchanged.
 
 ## DSH host admission, selective restore example, and Lab hardening (0.3.8)
 

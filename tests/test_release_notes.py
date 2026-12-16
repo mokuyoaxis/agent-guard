@@ -71,6 +71,26 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn("/blob/0.3.0/docs/guide.md", rendered)
         self.assertIn("https://raw.githubusercontent.com/owner/project/0.3.0/assets/pixel.svg", rendered)
 
+    def test_html_picture_media_rewrites_tracked_assets_and_skips_code(self):
+        source = (
+            "<picture>\n"
+            '  <source media="(prefers-color-scheme: dark)" srcset="../../assets/pixel.svg, https://example.invalid/x.svg 2x">\n'
+            '  <img src="../../assets/pixel.svg" alt="pixel" width="760">\n'
+            "</picture>\n"
+            '`<img src="../../assets/missing.svg">`\n'
+            "```html\n<img src=\"../../assets/missing.svg\">\n```\n"
+        )
+        rendered = self.render(source)
+        raw = "https://raw.githubusercontent.com/owner/project/0.3.0/assets/pixel.svg"
+        self.assertIn(f'srcset="{raw}, https://example.invalid/x.svg 2x"', rendered)
+        self.assertIn(f'src="{raw}"', rendered)
+        self.assertIn('`<img src="../../assets/missing.svg">`', rendered)
+        self.assertIn('```html\n<img src="../../assets/missing.svg">\n```', rendered)
+        with self.assertRaisesRegex(ValueError, "no tracked target"):
+            self.render('<img src="../../assets/missing.svg">\n')
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            self.render('<source srcset="../../../outside.svg">\n')
+
     def test_directory_links_require_tracked_contents(self):
         self.assertIn("/blob/0.3.0/docs", self.render("[docs](../)"))
         (self.root / "empty").mkdir()

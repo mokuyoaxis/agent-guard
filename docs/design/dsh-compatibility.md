@@ -1,6 +1,6 @@
 # DSH compatibility
 
-The default deletion adapter admits five exact DSH versions in Agent Guard `0.3.8`.
+The default deletion adapter admits five exact DSH versions in Agent Guard `0.4.0`.
 
 - `0.1.5-rc.1`
 - `0.2.0-rc.2`
@@ -22,6 +22,7 @@ releases need their own verification.
 | Feature | Admitted hosts | Additional conditions |
 |---|---|---|
 | Default deletion interception, recovery tools and prompt guidance | The five exact versions above | Python 3.9+, Git, successful plugin activation and a working host executor |
+| [Controlled foreground Bash results](../guides/controlled-dsh.md) | `0.3.0-alpha.1` | Agent Guard 0.4.0, Ubuntu 24.04 x86_64, Node 24.22.3, locked host and separate launcher |
 | Optional native text-read redaction | `0.1.5-rc.1`, `0.2.0-rc.2` | Node 22, reviewed SDK file hashes, tool/provider shape and explicit opt-in |
 | Lab native capture and paired review | `0.1.5-rc.1`, `0.2.0-rc.2` | Separate native-format/config contracts and operator review |
 

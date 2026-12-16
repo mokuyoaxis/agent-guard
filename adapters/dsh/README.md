@@ -1,23 +1,23 @@
 # agent-guard adapter for DeepSeek Harness
 
 For foreground Bash **results**, see the separate [controlled launcher](../../docs/guides/controlled-dsh.md)
-in the development tree. It requires DSH `0.3.0-alpha.1` and a pinned installation.
+in Agent Guard 0.4.0. It requires DSH `0.3.0-alpha.1` and a pinned installation.
 Loading the ordinary plugin does not enable it.
 
 DSH integration ships as a `dsh-plugin` bundle inside the Agent Guard package. It maps the Decision Protocol onto DSH's native lifecycle hooks, delegates deletion verdicts to shared Python Core (`skills/delete-guard/scripts/check.py`), and includes an opt-in bounded worker for native text-read redaction.
 
 > [!NOTE]
 > **Native plugin vs. MCP evidence & host limits:**
-> - **Default deletion adapter.** Agent Guard `0.3.8` admits `0.1.5-rc.1`, `0.2.0-rc.2`, `0.2.1-alpha.4`, `0.2.2-rc.5`, and `0.3.0-alpha.1` (`0.3.7` admitted the first three). Optional native text-read protection and Lab live capture remain limited to the first two versions. See [DSH compatibility](../../docs/design/dsh-compatibility.md).
+> - **Default deletion adapter.** Agent Guard `0.4.0` admits `0.1.5-rc.1`, `0.2.0-rc.2`, `0.2.1-alpha.4`, `0.2.2-rc.5`, and `0.3.0-alpha.1` (`0.3.7` admitted the first three). Optional native text-read protection and Lab live capture remain limited to the first two versions. See [DSH compatibility](../../docs/design/dsh-compatibility.md).
 > - **PRoot / OS-sandbox feedback (`0.3.0`):** A [native handoff trial](../../docs/reports/test-report-maintenance-0.3.0.md#native-interception-to-mcp-handoff-2026-11-12) hit `SANDBOX_UNAVAILABLE` in DSH's `workspace-write` executor on PRoot, denying the call fail-closed; `0.3.0` surfaces this backend error explicitly alongside `CHECKER_EXECUTION_FAILED` / `STATUS_EXECUTION_FAILED` without falling back to an unconfined executor.
 > - **MCP storage with DSH session trees (`0.3.0`):** When running [explicit MCP maintenance](../../docs/reports/test-report-maintenance-0.3.0.md#host-acceptance), placing `.agent-trash` inside DSH's strict session-storage tree can conflict with JSONL layout assumptions—configure an external bucket via `--trash-root` ([MCP storage](../../docs/guides/mcp.md#select-a-fixed-quarantine-directory-030-development)).
 
 ## Install
 
-Install `@mokuyoaxis/agent-guard@0.3.8` for all five admitted hosts (`0.2.2-rc.5` declares Node `>=24.9.0` and `0.3.0-alpha.1` declares `^24.22.3 || >=26.13.1`; Ubuntu CI exercises both on Node `24.22.3`). Python 3.9+ and Git are required. Native text-read protection stays off by default.
+Install `@mokuyoaxis/agent-guard@0.4.0` for all five admitted hosts (`0.2.2-rc.5` declares Node `>=24.9.0` and `0.3.0-alpha.1` declares `^24.22.3 || >=26.13.1`; Ubuntu CI exercises both on Node `24.22.3`). Python 3.9+ and Git are required. Native text-read protection stays off by default.
 
 ```bash
-dsh plugin --profile 'your-profile' add @mokuyoaxis/agent-guard@0.3.8
+dsh plugin --profile 'your-profile' add @mokuyoaxis/agent-guard@0.4.0
 ```
 
 See [getting started](../../docs/guides/getting-started.md) for tarball or source-checkout installation and [DSH compatibility](../../docs/design/dsh-compatibility.md) for exact version matching (`@mokuyoaxis/agent-guard@0.2.6` and `0.2.5-rc3` / `0.2.4-hotfix.1` remain available for pinned legacy setups). For Lab preflight diagnostics on supported hosts, see the [Lab runner](harness/README.md).

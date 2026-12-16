@@ -2,20 +2,19 @@
 
 [English](controlled-dsh.md)
 
-如果希望 Agent 能读到测试失败的原因，又想减少 Bash 输出中的凭据进入模型请求的机会，可以用 `agent-guard-dsh`。它在当前目录启动一次无界面任务。普通 `dsh`、[现有插件](../../adapters/dsh/README.md)和 MCP 的行为不变。此命令随开发源码提供，已发布的 0.3.8 包不含此入口。
+如果希望 Agent 能读到测试失败的原因，又想减少 Bash 输出中的凭据进入模型请求的机会，可以用 `agent-guard-dsh`。它在当前目录启动一次无界面任务。普通 `dsh`、[现有插件](../../adapters/dsh/README.md)和 MCP 的行为不变。从 0.4.0 起可使用此入口。
 
-## 从核对过的源码安装
+## 安装启动器与宿主
 
 使用 Ubuntu 24.04 x86_64、官方 Linux x64 版 Node 24.22.3、npm 和 Python 3.11 或 3.12。请让 PATH 指向可信的绝对路径。DSH 需要独立安装。只指定 0.3.0-alpha.1 仍可能解析到不同的 Cordis 和 SDK 文件，因此要使用包内锁文件。
 
-在仓库根目录执行下列命令。安装会在用户主目录下创建新目录，安装宿主时会从 npm 官方源下载依赖。请保留安装目录，记下最后输出的路径。
+安装会在用户主目录下创建新目录，安装宿主时会从 npm 官方源下载依赖。请保留安装目录，记下最后输出的路径。
 
 ```bash
 (
   set -eu
   base=$(mktemp -d "$HOME/controlled-dsh.XXXXXXXX")
-  archive=$(npm pack --silent --ignore-scripts --pack-destination "$base")
-  npm install --prefix "$base/guard" --offline --ignore-scripts --no-audit --no-fund "$base/$archive"
+  npm install --prefix "$base/guard" --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.0
   mkdir "$base/host"
   cp "$base/guard/node_modules/@mokuyoaxis/agent-guard/adapters/dsh/controlled/host-package-lock.json" "$base/host/package-lock.json"
   printf '%s\n' '{"dependencies":{"@deepseek-ai/dsh":"0.3.0-alpha.1"}}' > "$base/host/package.json"
@@ -61,3 +60,5 @@ agent-guard-dsh run -- "运行一次项目测试，说明第一个失败的原�
 - `~/.local/state/agent-guard/dsh/` 保存历代配置、会话和临时文件。请限制访问权限。
 
 如果 `check` 报告安装漂移，先核对安装来源、Node 和 Python 路径。更换宿主、服务地址或模型时，审阅后在完整的 `init` 命令末尾加上 `--replace`。要切回旧配置，用先前核实过的安装路径和参数重新执行这条命令。已有会话保留在原来的配置代中。停止使用该入口即可停用此模式，无需改动普通 DSH 配置。
+
+从开发版升级时，包版本或路径变化可能触发 `INSTALL_DRIFT`。核对安装来源和参数后，重新运行带 `--replace` 的 `init`，再执行 `check --json`。

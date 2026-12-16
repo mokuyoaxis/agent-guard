@@ -4,6 +4,10 @@
 
 Built-in controls make zero model calls and verify instrumentation health; manual `injection-probe` and `compare` workflows evaluate real harness trials. `guard-lab` is **not** a Skill for the tested agent, a security boundary, or a certificate that a model or vendor is safe or malicious. The accompanying [blue-team research](../research/README.md) and [four-control example](blue-team-calibration.md) share experimental methods without expanding production hook coverage or supported Lab channels.
 
+For a worked example, see [foreground Bash results](../reports/dsh-bash-results-2026-12.md).
+It compares the next request with the stored tool result and checks raw logs
+separately. This scripted host check carries no Lab evidence grade.
+
 ## Trust split
 
 Keep the controller and evidence away from the project given to the tested

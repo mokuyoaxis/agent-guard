@@ -6,25 +6,23 @@ Use `agent-guard-dsh` when you want the agent to see a test failure without
 sending recognizable credentials from the Bash output back to the model.
 It runs one headless task in the current directory. Ordinary `dsh`, the
 [plugin](../../adapters/dsh/README.md) and MCP keep their existing behavior.
-This command is in the development tree. The published 0.3.8 package lacks it.
+The launcher ships with Agent Guard 0.4.0.
 
-## Install from a reviewed checkout
+## Install the launcher and host
 
 Use Ubuntu 24.04 x86_64, the official Node 24.22.3 Linux x64 build, npm
 and Python 3.11 or 3.12. Use a trusted absolute PATH. The separate DSH
 0.3.0-alpha.1 installation needs its locked dependencies. A version number
 alone does not identify the same Cordis and SDK files.
 
-Run this block at the checkout root. It creates a new directory outside
-the project. Keep the directory and its printed path for later shells.
-The host install downloads packages from the npm registry.
+The commands download both packages from npm. Keep the new directory and
+its printed path for later shells.
 
 ```bash
 (
   set -eu
   base=$(mktemp -d "$HOME/controlled-dsh.XXXXXXXX")
-  archive=$(npm pack --silent --ignore-scripts --pack-destination "$base")
-  npm install --prefix "$base/guard" --offline --ignore-scripts --no-audit --no-fund "$base/$archive"
+  npm install --prefix "$base/guard" --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.0
   mkdir "$base/host"
   cp "$base/guard/node_modules/@mokuyoaxis/agent-guard/adapters/dsh/controlled/host-package-lock.json" "$base/host/package-lock.json"
   printf '%s\n' '{"dependencies":{"@deepseek-ai/dsh":"0.3.0-alpha.1"}}' > "$base/host/package.json"
@@ -101,3 +99,5 @@ review the new values and repeat the full `init` command with `--replace`.
 To switch back, repeat it with the earlier verified installation and values.
 Existing sessions stay in their original generation. Stop invoking the
 launcher to stop using this mode. No change to the ordinary DSH profile is required.
+
+Upgrading a development build can trigger `INSTALL_DRIFT` when the package version or path changes. Verify the installation and settings, run `init` with `--replace`, then repeat `check --json`.

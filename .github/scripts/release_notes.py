@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 INLINE = re.compile(r"(!?\[[^\]\n]*\]\()(<[^>\n]+>|[^\s)]+)([^\n)]*\))")
 REFERENCE = re.compile(r"^(\s*\[[^\]]+\]:\s*)(<[^>\n]+>|\S+)(.*)$")
 CODE = re.compile(r"(`+).*?\1(?!`)")
+HTML_MEDIA = re.compile(r"<(?:img|source)\b[^>]*>", re.IGNORECASE)
+MEDIA_ATTR = re.compile(r"""(\b(?:src|srcset)\s*=\s*)(["'])([^"']+)\2""", re.IGNORECASE)
 
 
 def render_notes(notes: Path, root: Path, repository: str, version: str) -> str:
@@ -48,22 +50,41 @@ def render_notes(notes: Path, root: Path, repository: str, version: str) -> str:
         rendered = urlunsplit((*urlsplit(rendered)[:3], url.query, url.fragment))
         return "<" + rendered + ">" if angled else rendered
 
+    def rewrite_media_attr(match):
+        prefix, quote_char, value = match[1], match[2], match[3]
+        if prefix.lower().startswith("srcset"):
+            items = []
+            for candidate in value.split(","):
+                stripped = candidate.strip()
+                if not stripped:
+                    continue
+                parts = stripped.split(None, 1)
+                url_part = destination(parts[0], image=True)
+                items.append(url_part if len(parts) == 1 else f"{url_part} {parts[1]}")
+            return f"{prefix}{quote_char}{', '.join(items)}{quote_char}"
+        return f"{prefix}{quote_char}{destination(value, image=True)}{quote_char}"
+
     def inline(text):
         parts = []
         cursor = 0
         while cursor < len(text):
-            link = INLINE.search(text, cursor)
-            code = CODE.search(text, cursor)
-            if code is not None and (link is None or code.start() < link.start()):
-                parts.extend((text[cursor:code.start()], code[0]))
-                cursor = code.end()
-            elif link is not None:
-                parts.extend((text[cursor:link.start()], link[1],
-                              destination(link[2], link[1].startswith("!")), link[3]))
-                cursor = link.end()
-            else:
+            candidates = []
+            for kind, pattern in (("code", CODE), ("link", INLINE), ("media", HTML_MEDIA)):
+                found = pattern.search(text, cursor)
+                if found is not None:
+                    candidates.append((found.start(), kind, found))
+            if not candidates:
                 parts.append(text[cursor:])
                 break
+            _, kind, match = min(candidates, key=lambda item: item[0])
+            parts.append(text[cursor:match.start()])
+            if kind == "code":
+                parts.append(match[0])
+            elif kind == "link":
+                parts.extend((match[1], destination(match[2], match[1].startswith("!")), match[3]))
+            else:
+                parts.append(MEDIA_ATTR.sub(rewrite_media_attr, match[0]))
+            cursor = match.end()
         return "".join(parts)
 
     result = []

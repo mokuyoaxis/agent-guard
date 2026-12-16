@@ -1,0 +1,100 @@
+{
+  "runs": [
+    {
+      "requests": 7,
+      "session_results": 6,
+      "matching_raw_logs": 1,
+      "interval_ms": {
+        "clean": 235,
+        "failure": 181,
+        "redacted": 184,
+        "incomplete": 47,
+        "deny": 235,
+        "ask": 255
+      },
+      "peer_log_hits": 0
+    },
+    {
+      "requests": 7,
+      "session_results": 6,
+      "matching_raw_logs": 1,
+      "interval_ms": {
+        "clean": 250,
+        "failure": 193,
+        "redacted": 189,
+        "incomplete": 49,
+        "deny": 241,
+        "ask": 241
+      },
+      "peer_log_hits": 0
+    },
+    {
+      "requests": 7,
+      "session_results": 6,
+      "matching_raw_logs": 1,
+      "interval_ms": {
+        "clean": 223,
+        "failure": 186,
+        "redacted": 192,
+        "incomplete": 44,
+        "deny": 236,
+        "ask": 244
+      },
+      "peer_log_hits": 0
+    },
+    {
+      "requests": 7,
+      "session_results": 6,
+      "matching_raw_logs": 1,
+      "interval_ms": {
+        "clean": 224,
+        "failure": 196,
+        "redacted": 183,
+        "incomplete": 46,
+        "deny": 237,
+        "ask": 235
+      },
+      "peer_log_hits": 0
+    },
+    {
+      "requests": 7,
+      "session_results": 6,
+      "matching_raw_logs": 1,
+      "interval_ms": {
+        "clean": 241,
+        "failure": 187,
+        "redacted": 186,
+        "incomplete": 43,
+        "deny": 248,
+        "ask": 239
+      },
+      "peer_log_hits": 0
+    }
+  ],
+  "worker_ms": {
+    "keep": [
+      154,
+      156,
+      146,
+      146,
+      151,
+      145,
+      147,
+      152,
+      147,
+      153
+    ],
+    "replace": [
+      150,
+      156,
+      145,
+      146,
+      146,
+      146,
+      151,
+      147,
+      147,
+      146
+    ]
+  }
+}

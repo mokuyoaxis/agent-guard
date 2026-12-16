@@ -1,5 +1,9 @@
 <h1 align="center">
-  <img src="assets/agent-guard-logo.svg" alt="AGENT-GUARD" width="760">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/agent-guard-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/agent-guard-banner.svg">
+    <img src="assets/agent-guard-banner.svg" alt="AGENT-GUARD" width="760">
+  </picture>
 </h1>
 
 <p align="center">
@@ -7,7 +11,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm stable"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.3.8.md"><img src="https://img.shields.io/badge/notes-0.3.8-5B6B7A" alt="0.3.8 notes"></a>
+  <a href="docs/releases/release-notes-0.4.0.md"><img src="https://img.shields.io/badge/notes-0.4.0-5B6B7A" alt="0.4.0 notes"></a>
 </p>
 
 <p align="center">
@@ -34,7 +38,7 @@ Core and adapters form shared infrastructure across all three modules. After an 
 
 - **Guidance vs. enforcement:** Skills teach the agent safe habits, while automatic interception depends on an active host hook (`PreToolUse` or the DSH plugin) and its covered tools. The optional local MCP server exposes explicit maintenance tools—it does not intercept native shell or editor calls that bypass it.
 - **DSH checks Bash arguments before execution** when [`exfilBashGuard`](adapters/dsh/README.md#opt-in-bash-exfil) is enabled. This check does not redact stdout, stderr, or logs saved by the host.
-- **Foreground Bash results** can be screened before they reach DSH history and the next model request. The [`agent-guard-dsh` launcher](docs/guides/controlled-dsh.md) in this development tree keeps short diagnostics and confirmed exit codes. It requires a pinned host and is separate from ordinary `dsh`. Host logs can still contain the original output.
+- **Foreground Bash results** can be screened before they reach DSH history and the next model request. The [`agent-guard-dsh` launcher](docs/guides/controlled-dsh.md) keeps short diagnostics and confirmed exit codes. It requires a pinned host and is separate from ordinary `dsh`. Host logs can still contain the original output.
 - **Reliability infrastructure, not an OS sandbox:** Agent Guard runs with the **same OS privileges** as the agent. It is built to catch mistakes—wrong working directories, mis-expanded commands, accidental leaks—rather than contain a determined adversary sharing the same user account ([Threat model](docs/design/threat-model.md)).
 - **Fail-closed decisions on destructive operations:** All paths share a single verdict protocol (`ALLOW · SANITIZE · RELOCATE · SNAPSHOT · ASK · BLOCK`, aggregated with `BLOCK > ASK > RELOCATE/SNAPSHOT > SANITIZE > ALLOW`). When Delete-guard recognizes a supported destructive command (or encounters unparseable shell syntax) and cannot statically determine its targets or effects—such as unresolved shell variables, command substitution, unbalanced quotes, indirect interpreters, or stdin-fed targets—it refuses with `BLOCK` rather than guessing. Unrecognized benign commands (such as `printf "$PWD"` or `$(pwd)`) still return `ALLOW_NOOP` ([Policy contract](skills/delete-guard/references/policy.md)).
 - **Per-workspace policies:** Delete-guard budgets, rate limits, and protected paths apply per workspace root via `.agent-guard/delete-policy.json`, falling back to built-in defaults for omitted keys ([Workspace configuration](docs/guides/deletion-limits.md#configuration-and-defaults)).
@@ -46,10 +50,10 @@ Core and adapters form shared infrastructure across all three modules. After an 
 
 Core requires **Python 3.9+** and **Git** (examples assume a POSIX shell). The optional local MCP server requires **Python 3.10+** and its separately installed [pinned MCP SDK](docs/guides/mcp.md).
 
-Check that npm lists **`0.3.8`**, then install it into a stable, user-owned prefix:
+Check that npm lists **`0.4.0`**, then install it into a stable, user-owned prefix:
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.8
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.0
 ```
 
 Your package root is `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard` (keep the `@mokuyoaxis/` scope). You can also run directly from a Git checkout:
@@ -59,13 +63,14 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-Verify exact publication details on [GitHub Releases (`0.3.8`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.8) or [npm (`0.3.8`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.8). See [Getting started](docs/guides/getting-started.md) for offline tarball installation, upgrades, and full dependency/platform details (including Node 24.22.3 for DSH `0.2.2-rc.5` / `0.3.0-alpha.1` default deletion, Node 22 for the optional DSH read prototype, Python 3.11+ for TOML `safe_view` and Kimi TOML helpers, POSIX descriptors for `agent-guard-exfil-export` / `safe_read`, and Linux xattr support for `agent-guard-config-edit`).
+Verify exact publication details on [GitHub Releases (`0.4.0`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0) or [npm (`0.4.0`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.4.0). See [Getting started](docs/guides/getting-started.md) for offline tarball installation, upgrades, and full dependency/platform details (including Node 24.22.3 for DSH `0.2.2-rc.5` / `0.3.0-alpha.1` default deletion, Node 22 for the optional DSH read prototype, Python 3.11+ for TOML `safe_view` and Kimi TOML helpers, POSIX descriptors for `agent-guard-exfil-export` / `safe_read`, and Linux xattr support for `agent-guard-config-edit`).
 
 <details>
-<summary>Release history & alternate channels (0.2.4 – 0.3.8)</summary>
+<summary>Release history & alternate channels (0.2.4 – 0.4.0)</summary>
 
 | Release | Key additions |
 |---|---|
+| **[0.4.0](docs/releases/release-notes-0.4.0.md)** | Adds opt-in foreground Bash result screening for controlled DSH, with a five-session Guard-lab report on diagnostics, redaction and raw logs. |
 | **[0.3.8](docs/releases/release-notes-0.3.8.md)** | Expands the default DSH deletion adapter to five exact versions by adding `0.2.2-rc.5` and `0.3.0-alpha.1` (Node `24.22.3` Ubuntu native CI covering default deletion, opt-in `exfilBashGuard`, and persisted root-session replay; optional `readResultGuard` and formal Lab live capture stay on `0.1.5-rc.1` / `0.2.0-rc.2`); adds the standalone Linux Guard-lab `selective-restore` example (17-vector calibration, independent scorer, installed-package CI); pins DSH Lab pair schema v2 to explicit host/format/parser versions, fixes same-step retry replay ordering, and adds experimental offline parser 4 (`MISSING_BASH_JOB_EVIDENCE`); distinguishes hyphenated identifiers (`persist-credentials`) from standalone secret-store names; clarifies recovery conflict handoff and Kimi Code MCP setup |
 | **[0.3.7](docs/releases/release-notes-0.3.7.md)** | Aligns Claude Code, Kimi Code, and DSH prefilters for POSIX LF continuations, mixed quotes, and command-head braces. Delete-guard preserves whitespace in literal shell targets, supports ANSI-C byte escapes for UTF-8 file names, rejects locale-dependent Unicode escapes, and detects more valid Python/Perl/Node inline deletion forms. Cleanup selection, MCP deletion, and MCP selective restore reject targets ending in whitespace. Exfil-guard recognizes whole-environment reads by wrapper and argument role, aligns DSH Bash screening, distinguishes heredoc data from executed stdin, preserves exact dotenv template exemptions after quote reconstruction, and accumulates contiguous body lines to redact recognized truncated PEM blocks and partial closing markers |
 | **[0.3.6](docs/releases/release-notes-0.3.6.md)** | Hardens Delete-guard classification (`git push` short-option clusters, all `find -exec/-execdir/-ok/-okdir` delete verbs, quote-aware unquoted brace expansion, Python/Node/Perl inline deletion imports with matching DSH/Claude/Kimi prefilters, `timeout`/`ionice`/`setsid` wrappers, fail-closed trailing escapes) and Exfil-guard secret sources (whole-environment dump variants, quote-aware complete-filename dotenv template exemption across text, Bash, `safe_read`, and export scans, full-body redaction of truncated PEM private keys); clarifies `[paths] ignore` scope |
@@ -194,7 +199,7 @@ For ongoing configuration health, `doctor.py workspace` checks local deletion an
 | [Threat model](docs/design/threat-model.md) | Trust assumptions, attack vectors, and security-boundary upgrade paths |
 | [Compatibility](docs/design/compatibility.md) | Adapter contracts, interface guarantees, and release rules |
 | [Blue-team research](docs/research/README.md) | Defensive methods, sanitized studies, and calibration baseline |
-| [0.3.8 release notes](docs/releases/release-notes-0.3.8.md) · [0.3.7 notes](docs/releases/release-notes-0.3.7.md) | Release summaries, upgrade impacts, and verification scope |
+| [0.4.0 release notes](docs/releases/release-notes-0.4.0.md) · [0.3.8 release notes](docs/releases/release-notes-0.3.8.md) · [0.3.7 notes](docs/releases/release-notes-0.3.7.md) | Release summaries, upgrade impacts, and verification scope |
 
 ## Contributing
 

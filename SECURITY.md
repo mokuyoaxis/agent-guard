@@ -15,7 +15,7 @@ actions and records evidence under the documented audit contracts. It is
 with the same OS privileges as the guard can bypass it. See
 [docs/design/threat-model.md](docs/design/threat-model.md) before relying on it.
 
-## Controlled DSH (development)
+## Controlled DSH (0.4.0)
 
 The [optional launcher](docs/guides/controlled-dsh.md) checks both streams
 of supported foreground Bash results before DSH records them for the model.

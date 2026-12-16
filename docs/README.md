@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/agent-guard-wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="../assets/agent-guard-wordmark.svg">
+    <img src="../assets/agent-guard-wordmark.svg" alt="AGENT-GUARD" width="640">
+  </picture>
+</p>
+
 # Documentation / 文档导航
 
 Start with [Getting started](guides/getting-started.md) for installation and agent setup, or browse directly by capability and architecture area below.
@@ -21,7 +29,7 @@ Core and host adapters provide shared infrastructure, while [recovery-audit](../
 | [Lab](#lab) / 防守验测 | 校准流程、任务模板与示例 |
 | [Research](#research) / 防守研究 | 来源、发送授权、父子代理与任务效用研究 |
 | [Reports](#reports) / 测试报告 | 按宿主与版本记录的实测证据与已知缺口 |
-| [Releases](#releases) / 发布记录 | `0.3.8` 与各历史发行说明（当前主线维护见[变更摘要](releases/unreleased.md)） |
+| [Releases](#releases) / 发布记录 | `0.4.0` 与各历史发行说明（当前主线维护见[变更摘要](releases/unreleased.md)） |
 | [History](#history) / 历史设计与经验 | 早期设计方案、实现教训与事故记录 |
 
 ## Guides
@@ -92,27 +100,46 @@ Each report preserves its original version, configuration, result and limits.
 Use the [capability matrix](guides/harness-capabilities.md) to interpret current
 coverage rather than treating every historical result as current acceptance.
 
+### Lab and maintenance / 实验与维护
+
 | Document / 文档 | Scope / 范围 |
 |---|---|
 | [Blue-team Lab, October 2026](reports/blue-team-lab-2026-10.md) | 来源／发送授权／任务效用与失败的去敏阶段摘要；不升级正式证据等级 |
 | [Maintenance and receipt reading, November 2026](research/maintenance-2026-11/README.md) | 维护闭环与小样本判读分别记录；自用受控试验，不作外部反馈或总体成功率 |
-| [0.2.3 contract review](reports/test-report-release-readiness-0.2.3.md) | 发布前契约复核与 DSH 原生验收 |
+| [DSH Lab baseline](reports/test-report-dsh-guard-lab.md) | 真实模型基线；未形成 L2 结论 |
+| [DSH native sessions](reports/test-report-dsh-native-session.md) | 原生工具结果捕获与保留日志复核 |
+| [DSH paired Lab](reports/test-report-dsh-paired-lab.md) | 配对工作流与结果改写契约调查 |
+| [DSH retry evidence](reports/test-report-dsh-retry-evidence.md) | 失败尝试、重试会话与证据解析 |
+
+### DSH output and reading / 输出与读取
+
+| Document / 文档 | Scope / 范围 |
+|---|---|
+| [Foreground Bash results, December 2026](reports/dsh-bash-results-2026-12.md) | 零模型，核对正常诊断、双流脱敏、截断与拒绝反馈，另查原始日志 |
+| [DSH read redaction](reports/test-report-dsh-read-redaction.md) | 零模型原生读取、下一请求与落盘检查 |
+| [DSH real follow-up](reports/test-report-dsh-real-followup.md) | 真实读取开关对照；不等于注入 L2 |
+
+### DSH versions and release checks / 宿主版本与发布验收
+
+| Document / 文档 | Scope / 范围 |
+|---|---|
+| [0.3.0 maintenance acceptance](reports/test-report-maintenance-0.3.0.md) | 安装、MCP 和宿主实测，按任务保留延期项 |
 | [0.2.4 official Flash / PTC](reports/test-report-dsh-0.2.4-ptc.md) | 实模主／子代理碰撞拒绝；原始主 PTC 任务失败与独立收尾分别记录 |
+| [0.2.3 contract review](reports/test-report-release-readiness-0.2.3.md) | 发布前契约复核与 DSH 原生验收 |
+| [DSH alpha.4 compatibility](reports/test-report-dsh-alpha4.md) | 默认删除适配的真实 Profile／Bash／主子代理、恢复和审批；可选 read／Lab 不扩展 |
+| [DSH 0.2 upgrade](reports/test-report-dsh-0.2-upgrade.md) | 升级初期兼容快照，后续状态见契约复核 |
+| [DSH 0.1.5-rc.1](reports/test-report-dsh-0.1.5-rc.1.md) | 打包插件与执行级 Bash 验收 |
+| [DSH v0.1.1](reports/test-report-dsh-v0.1.1.md) | 历史真机测试 |
+
+### Other hosts / 其他宿主
+
+| Document / 文档 | Scope / 范围 |
+|---|---|
 | [Claude Code harness](reports/test-report-claude-code-harness.md) | 脚本模型驱动的真实宿主 hook 验证 |
 | [Kimi Code blocking and feedback](reports/test-report-kimi-code-block.md) | 0.42.0／2.1.1 历史试次与 2.3.0 根代理 CLI／ACP 固定响应复验，含 Stop 和 cwd 边界 |
 | [Kimi Code Lab](reports/test-report-kimi-guard-lab.md) | 历史配对试次与后续本地复核 |
 | [Codex / GPT-6 Astra](reports/test-report-codex-gpt-6-astra-high.md) | Skill／CLI 验收，不声明原生拦截 |
 | [Codex / GPT-5.6 Sol](reports/test-report-codex-gpt-5.6-sol.md) | v0.1.1 历史 Skill／CLI 评估 |
-| [DSH 0.1.5-rc.1](reports/test-report-dsh-0.1.5-rc.1.md) | 打包插件与执行级 Bash 验收 |
-| [DSH alpha.4 compatibility](reports/test-report-dsh-alpha4.md) | 默认删除适配的真实 Profile／Bash／主子代理、恢复和审批；可选 read／Lab 不扩展 |
-| [DSH 0.2 upgrade](reports/test-report-dsh-0.2-upgrade.md) | 升级初期兼容快照，后续状态见契约复核 |
-| [DSH Lab baseline](reports/test-report-dsh-guard-lab.md) | 真实模型基线；未形成 L2 结论 |
-| [DSH native sessions](reports/test-report-dsh-native-session.md) | 原生工具结果捕获与保留日志复核 |
-| [DSH paired Lab](reports/test-report-dsh-paired-lab.md) | 配对工作流与结果改写契约调查 |
-| [DSH retry evidence](reports/test-report-dsh-retry-evidence.md) | 失败尝试、重试会话与证据解析 |
-| [DSH read redaction](reports/test-report-dsh-read-redaction.md) | 零模型原生读取、下一请求与落盘检查 |
-| [DSH real follow-up](reports/test-report-dsh-real-followup.md) | 真实读取开关对照；不等于注入 L2 |
-| [DSH v0.1.1](reports/test-report-dsh-v0.1.1.md) | 历史真机测试 |
 | [WorkBuddy / Windows Core](reports/test-report-workbuddy-windows-core.md) | 社区 Core／CLI 反馈与修复回归 |
 | [ZCode / Windows](reports/test-report-zcode-glm-flash.md) | 历史 CLI／hook 试次及许可绕过观察 |
 
@@ -120,6 +147,7 @@ coverage rather than treating every historical result as current acceptance.
 
 | Document / 文档 | Scope / 范围 |
 |---|---|
+| [0.4.0](releases/release-notes-0.4.0.md) | 受控 DSH 前台 Bash 输出保护、历史与请求复核、原始日志残留 |
 | [0.3.8](releases/release-notes-0.3.8.md) | 扩展 DSH 默认删除至五精确版本（新增 `0.2.2-rc.5`／`0.3.0-alpha.1`）并在 Ubuntu 验证 opt-in `exfilBashGuard`；新增 Linux Guard-lab `selective-restore` 独立演练；收紧 DSH Lab 配对锁定与离线 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符与独立密钥库名称，并完善恢复冲突交接与 Kimi Code MCP 说明 |
 | [0.3.7](releases/release-notes-0.3.7.md) | 补强 POSIX LF 续行、多端预筛、Shell 字面路径、UTF-8 ANSI-C 字节转义与内联删除分类；Cleanup 选择及 MCP 删除／按路径恢复拒绝尾部带空白的目标；完善整环境读取、heredoc 区分、精确 dotenv 模板豁免及截断 PEM 连续正文与残缺尾标脱敏 |
 | [0.3.6](releases/release-notes-0.3.6.md) | 收紧 Delete-guard 强推／`find`／花括号展开／内联解释器删除与 `timeout`／`ionice`／`setsid` 包装器识别，Exfil-guard 整环境导出变体、按完整文件名判定 dotenv 模板与截断 PEM 整段脱敏 |

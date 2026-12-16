@@ -1,5 +1,9 @@
 <h1 align="center">
-  <img src="assets/agent-guard-logo.svg" alt="AGENT-GUARD" width="760">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/agent-guard-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/agent-guard-banner.svg">
+    <img src="assets/agent-guard-banner.svg" alt="AGENT-GUARD" width="760">
+  </picture>
 </h1>
 
 <p align="center">
@@ -7,7 +11,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm 稳定版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.3.8.md"><img src="https://img.shields.io/badge/notes-0.3.8-5B6B7A" alt="0.3.8 说明"></a>
+  <a href="docs/releases/release-notes-0.4.0.md"><img src="https://img.shields.io/badge/notes-0.4.0-5B6B7A" alt="0.4.0 说明"></a>
 </p>
 
 <p align="center">
@@ -34,7 +38,7 @@ Core 与适配器构成上述模块的共享底座。若事故已经发生，可
 
 - **行为引导与真实拦截分离：** Skill 为 Agent 提供操作纪律，自动拦截则依赖宿主实际加载的兼容 hook（如 `PreToolUse` 或 DSH 插件）及其覆盖的工具路径。可选本地 MCP 适配器暴露显式维护工具，不会拦截绕过它的原生命令或编辑器操作。
 - DSH 启用 [`exfilBashGuard`](adapters/dsh/README.md#opt-in-bash-exfil) 后，会**在执行前检查 Bash 命令参数**。这项检查不会对标准输出、标准错误或宿主保存的日志做脱敏。
-- 开发版另提供 [`agent-guard-dsh` 受控入口](docs/guides/controlled-dsh.zh-CN.md)，在**前台 Bash 结果**写入会话历史和下一次模型请求前检查两路输出，保留简短诊断和已确认的退出码。仅支持指定宿主组合，普通 `dsh` 行为不变。宿主底层日志仍可能保留原文。
+- 0.4.0 新增 [`agent-guard-dsh` 受控入口](docs/guides/controlled-dsh.zh-CN.md)，在**前台 Bash 结果**写入会话历史和下一次模型请求前检查两路输出，保留简短诊断和已确认的退出码。仅支持指定宿主组合，普通 `dsh` 行为不变。宿主底层日志仍可能保留原文。
 - **工程可靠性基建，而非 OS 沙箱：** Agent Guard 与 Agent 运行在**同一操作系统权限级别**。它的目标是兜住常见失误——工作目录错位、命令误展开、意外外发——而非隔离同权限的恶意进程（详见[威胁模型](docs/design/threat-model.md)）。
 - **受支持破坏性操作不确定即收紧（Fail-closed）：** 各链路共用统一决策协议（`ALLOW · SANITIZE · RELOCATE · SNAPSHOT · ASK · BLOCK`，聚合优先级 `BLOCK > ASK > RELOCATE/SNAPSHOT > SANITIZE > ALLOW`）。当识别到受支持的破坏性操作（或无法解析的引号／语法），且无法静态确定其目标或效果时——例如包含未解析变量、命令替换、间接 Shell 解释器或经标准输入传入目标列表的删除命令——系统拒绝猜测并返回 `BLOCK`；未命中受支持破坏性模式的普通命令（例如输出 `$PWD` 或 `$(pwd)`）仍返回 `ALLOW_NOOP`（详见[策略契约](skills/delete-guard/references/policy.md)）。
 - **额度按工作区根目录生效：** Delete-guard 的预算、速率限制与保护路径通过工作区根目录的 `.agent-guard/delete-policy.json` 统一管理；同一仓库内的应用和库共用该策略，未设置字段沿用内置默认值（详见[工作区配置](docs/guides/deletion-limits.md#configuration-and-defaults)）。
@@ -45,10 +49,10 @@ Core 与适配器构成上述模块的共享底座。若事故已经发生，可
 
 Core 需要 **Python 3.9+** 与 **Git**（示例默认使用 POSIX Shell）。可选本地 MCP 适配器需要 **Python 3.10+** 及单独安装的[固定版本 MCP SDK](docs/guides/mcp.md)。
 
-确认 npm 上已有 **`0.3.8`** 后，将它安装到长期保留的用户目录：
+确认 npm 上已有 **`0.4.0`** 后，将它安装到长期保留的用户目录：
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.3.8
+npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.0
 ```
 
 安装后的包根目录为 `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard`（请保留 `@mokuyoaxis/` 作用域）。也可以直接使用源码仓库：
@@ -58,13 +62,14 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-具体发行资产可在 [GitHub Release (`0.3.8`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.3.8) 与 [npm (`0.3.8`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.3.8) 查看。离线 tarball 安装、版本升级及扩展运行要求（如 DSH `0.2.2-rc.5`／`0.3.0-alpha.1` 默认删除实测 Node 24.22.3、可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
+具体发行资产可在 [GitHub Release (`0.4.0`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0) 与 [npm (`0.4.0`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.4.0) 查看。离线 tarball 安装、版本升级及扩展运行要求（如 DSH `0.2.2-rc.5`／`0.3.0-alpha.1` 默认删除实测 Node 24.22.3、可选 DSH 读取原型需 Node 22、TOML `safe_view` 与 Kimi TOML 辅助需 Python 3.11+、`agent-guard-exfil-export`／`safe_read` 需 POSIX 描述符、`agent-guard-config-edit` 需支持 xattr 检测的 Linux）见[入门指南](docs/guides/getting-started.md)。
 
 <details>
-<summary>版本演进与可选通道（0.2.4 – 0.3.8）</summary>
+<summary>版本演进与可选通道（0.2.4 – 0.4.0）</summary>
 
 | 版本 | 核心变更 |
 |---|---|
+| **[0.4.0](docs/releases/release-notes-0.4.0.md)** | 新增可选的 DSH 前台 Bash 结果保护，保留可披露的失败诊断和已确认的退出码。附 Guard-lab 五轮合成复验与日志残留记录。 |
 | **[0.3.8](docs/releases/release-notes-0.3.8.md)** | 将 DSH 默认删除适配器扩展至五个精确版本（新增 `0.2.2-rc.5` 与 `0.3.0-alpha.1`，Ubuntu 24.04／Node `24.22.3` 原包 CI 覆盖默认删除、opt-in `exfilBashGuard` 与持久化根会话回放；可选 `readResultGuard` 与正式 Lab 实采维持 `0.1.5-rc.1`／`0.2.0-rc.2`）；新增 Linux 独立 Guard-lab `selective-restore` 演练（17 项校准、独立判分器、安装包 CI）；DSH Lab 配对清单 2 显式锁定宿主／格式／解析器版本，修复同 step 重试回放顺序并补充离线实验 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符（如 `persist-credentials`）与独立密钥库名称；完善恢复冲突交接与 Kimi Code MCP 说明 |
 | **[0.3.7](docs/releases/release-notes-0.3.7.md)** | 对齐 Claude Code／Kimi Code／DSH 对 POSIX LF 续行、混合引号与命令头花括号的预筛。Delete-guard 保留 Shell 字面路径首尾空白，通过受支持的 ANSI-C 字节转义解析 UTF-8 文件名，拒绝依赖 locale 的 Unicode 转义，并覆盖更多 Python／Perl／Node 合法内联删除形态。Cleanup 选择及 MCP 删除／按路径恢复拒绝尾部带空白的目标。Exfil-guard 按命令包装与参数角色识别整环境读取，对齐 DSH Bash 预筛，区分普通数据与执行型 heredoc，在引号还原后保留精确 dotenv 模板豁免，并累计连续正文以脱敏识别到的截断 PEM 及残缺尾标 |
 | **[0.3.6](docs/releases/release-notes-0.3.6.md)** | 收紧 Delete-guard 分类（`git push` 短选项簇、`find -exec/-execdir/-ok/-okdir` 全删除动词、引号感知的无引号花括号展开、Python／Node／Perl 内联删除导入及 DSH／Claude／Kimi 快筛同步、`timeout`／`ionice`／`setsid` 包装器、末尾悬空转义失败关闭）与 Exfil-guard 密钥来源（整环境导出变体、按引号感知完整文件名统一 dotenv 模板豁免、截断 PEM 私钥整段脱敏），并明确 `[paths] ignore` 作用范围 |
@@ -192,7 +197,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 | [威胁模型](docs/design/threat-model.md) | 同权限假设、攻击面与向内核隔离演进的路径 |
 | [兼容契约](docs/design/compatibility.md) | 适配器接口约定与版本兼容边界 |
 | [蓝队研究](docs/research/README.md) | 防守实验方法、去敏报告与零模型校准基线 |
-| [0.3.8 发布说明](docs/releases/release-notes-0.3.8.md) · [0.3.7 说明](docs/releases/release-notes-0.3.7.md) | 版本功能汇总、升级影响与验收范围 |
+| [0.4.0 发布说明](docs/releases/release-notes-0.4.0.md) · [0.3.8 发布说明](docs/releases/release-notes-0.3.8.md) · [0.3.7 说明](docs/releases/release-notes-0.3.7.md) | 版本功能汇总、升级影响与验收范围 |
 
 ## 参与贡献
 
