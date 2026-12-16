@@ -46,6 +46,29 @@ Resolve SDK packages from the selected DSH package's module context: SDKs may
 be hoisted, and their versions can differ from the CLI root. The reviewed
 legacy installation pairs root `0.1.5-rc.1` with key SDK `0.1.5-rc.2` artifacts.
 
+## Native read checks
+
+The [read guard](../../adapters/dsh/lib/read_result_guard.js) checks both the
+SDK versions and the entry files. For CLI `0.1.5-rc.1` with SDK `0.1.5-rc.2`,
+it accepts the historical `dsh-tool-fs` entry and the npm build. The
+[earlier drift report](../reports/test-report-release-readiness-0.2.3.md)
+describes the original check. The npm build was tested separately with
+Node 22, the native local filesystem and synthetic model responses.
+
+Run the [probe](../../tests/probes/dsh_read_redaction.mjs) from a checkout
+with `DSH_PACKAGE_ROOT` pointing to the CLI package containing its SDK modules.
+
+```bash
+node tests/probes/dsh_read_redaction.mjs "$DSH_PACKAGE_ROOT"
+node tests/probes/dsh_read_redaction.mjs "$DSH_PACKAGE_ROOT" large-window
+```
+
+The npm default window stops at 50 KiB. The guard withholds the partial
+read with `READ_RESULT_INCOMPLETE`. The second command increases the window
+only in the test process so the same fixture reaches the worker's 1 MiB
+input limit and returns `READ_RESULT_SIZE`. Both checks require the next
+request and stored session to omit the synthetic secrets.
+
 ## Evidence and limits
 
 On Ubuntu 24.04 with Node 24.22.3, [0.2.2-rc.5](https://github.com/mokuyoaxis/agent-guard/actions/runs/48941244341/job/150526479467)

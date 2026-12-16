@@ -9,17 +9,20 @@ export const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 2 * MAX_INPUT_BYTES;
 const WORKER = fileURLToPath(new URL("./read_result_guard.py", import.meta.url));
 const LEGACY_PINNED = {
-  "dsh-tools": "aaba52bf5d0149355407642b3965c06977d1e9143f5c61bc19429abbe6a11c5d",
-  "dsh-tool-fs": "57cbfdf103d663e169cc4df3c089c4a8a260f5a05f2f99c9a97f177f7e059639",
-  "dsh-fs-local": "7ea33bc933daf5a60600dce74915510355a605473dc935041280be6a16fdd34b",
+  "dsh-tools": ["aaba52bf5d0149355407642b3965c06977d1e9143f5c61bc19429abbe6a11c5d"],
+  "dsh-tool-fs": [
+    "57cbfdf103d663e169cc4df3c089c4a8a260f5a05f2f99c9a97f177f7e059639", // historical installation
+    "7f6197ab6013f89f0848f548c8924b0d839a0d64b753381d54cd15fbeb9d6b7e", // npm 0.1.5-rc.2
+  ],
+  "dsh-fs-local": ["7ea33bc933daf5a60600dce74915510355a605473dc935041280be6a16fdd34b"],
 };
 const RUNTIMES = {
   "0.1.5-rc.1": { dependencyVersion: "0.1.5-rc.2", artifacts: LEGACY_PINNED },
   "0.2.0-rc.2": { dependencyVersion: "0.2.0-rc.2", artifacts: {
-    "dsh-tools": "40f47709337c3c205d4e09e647f8588f4977e66f6d52f019b3cc7ef81159d84f",
-    "dsh-tool-fs": "66742231de99695b98400cdbc7bcf47b8ef2bf24600cf86f66bb35591981427f",
-    "dsh-fs-local": "63fbb41d2c33e07111884b798be507e68c2752acab8249c821c20ade436e894f",
-    "dsh-fs-sandbox": "cac65e21a0f0895b073cb9a447196ac265f2a171cc7f67c7434a6b3b7782caf5",
+    "dsh-tools": ["40f47709337c3c205d4e09e647f8588f4977e66f6d52f019b3cc7ef81159d84f"],
+    "dsh-tool-fs": ["66742231de99695b98400cdbc7bcf47b8ef2bf24600cf86f66bb35591981427f"],
+    "dsh-fs-local": ["63fbb41d2c33e07111884b798be507e68c2752acab8249c821c20ade436e894f"],
+    "dsh-fs-sandbox": ["cac65e21a0f0895b073cb9a447196ac265f2a171cc7f67c7434a6b3b7782caf5"],
   } },
 };
 const CODES = new Set([
@@ -147,13 +150,12 @@ export async function verifyReadRuntime(root, ctx) {
     if (host.name !== "@deepseek-ai/dsh" || !runtime ||
         Number(process.versions.node.split(".")[0]) !== 22) throw new Error();
     const url = (name) => pathToFileURL(path.join(selected, "node_modules", "@deepseek-ai", name, "lib/index.js")).href;
-    for (const [name, hash] of Object.entries(runtime.artifacts)) {
+    for (const [name, hashes] of Object.entries(runtime.artifacts)) {
       const directory = path.join(selected, "node_modules", "@deepseek-ai", name);
       const manifest = JSON.parse(fs.readFileSync(path.join(directory, "package.json"), "utf8"));
-      if (manifest.name !== "@deepseek-ai/" + name || manifest.version !== runtime.dependencyVersion ||
-          createHash("sha256").update(fs.readFileSync(path.join(directory, "lib/index.js"))).digest("hex") !== hash) {
-        throw new Error();
-      }
+      if (manifest.name !== "@deepseek-ai/" + name || manifest.version !== runtime.dependencyVersion) throw new Error();
+      const entry = fs.readFileSync(path.join(directory, "lib/index.js"));
+      if (!hashes.includes(createHash("sha256").update(entry).digest("hex"))) throw new Error();
     }
     const { ToolRuntime } = await import(url("dsh-tools"));
     const { LocalFileSystem } = await import(url("dsh-fs-local"));

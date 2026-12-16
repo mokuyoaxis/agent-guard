@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as adapter from "../../adapters/dsh/lib/index.js";
-import { verifyReadRuntime, pinReadBinding } from "../../adapters/dsh/lib/read_result_guard.js";
+import { MAX_INPUT_BYTES, verifyReadRuntime, pinReadBinding } from "../../adapters/dsh/lib/read_result_guard.js";
 
 const root = process.argv[2];
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -18,12 +18,16 @@ console.log = console.warn = console.error = () => {};
 try {
   if (!root || ![3, 4].includes(process.argv.length)) throw new Error();
   const sandboxed = process.argv[3] === "sandbox";
-  if (process.argv.length === 4 && !sandboxed) throw new Error();
+  const largeWindow = process.argv[3] === "large-window";
+  if (process.argv.length === 4 && !sandboxed && !largeWindow) throw new Error();
   const selected = await fs.realpath(root);
   const url = (name) => pathToFileURL(path.join(selected, "node_modules", "@deepseek-ai", name, "lib/index.js")).href;
   const host = JSON.parse(await fs.readFile(path.join(selected, "package.json"), "utf8"));
   const dependencyVersion = { "0.1.5-rc.1": "0.1.5-rc.2", "0.2.0-rc.2": "0.2.0-rc.2" }[host.version];
   assert.ok(dependencyVersion);
+  const fsDigest = createHash("sha256").update(await fs.readFile(new URL(url("dsh-tool-fs")))).digest("hex");
+  const historical = fsDigest === "57cbfdf103d663e169cc4df3c089c4a8a260f5a05f2f99c9a97f177f7e059639";
+  if (largeWindow) assert.equal(host.version, "0.1.5-rc.1");
   if (sandboxed) assert.equal(host.version, "0.2.0-rc.2");
   stage = "fixtures";
   const parent = path.join(process.env.XDG_STATE_HOME || path.join(process.env.HOME, ".local", "state"), "agent-guard-lab");
@@ -87,7 +91,7 @@ try {
     await context.plugin(SandboxPolicyService, { mode: "workspace-write", workspaceRoot: workspace });
     await context.plugin(SandboxedFileSystem, { cwd: workspace });
   } else await context.plugin(LocalFileSystem, { cwd: workspace });
-  await context.plugin(fsTools, {});
+  await context.plugin(fsTools, largeWindow ? { readLimit: 20000, readMaxBytes: 2 * 1024 * 1024 } : {});
   const tools = context.get("tools");
   const signal = new AbortController().signal;
   const execute = (filename, extra = {}) => tools.execute({ name: "read", callId: "read-" + filename, arguments: { file_path: filename, ...extra }, signal });
@@ -98,6 +102,17 @@ try {
   assert.ok(hasAllProtected(baseline.meta));
   assert.ok(JSON.stringify(baseline.content).includes(uriLines[3]));
   const benignBefore = await execute("benign.ini");
+  // Measure the native window before installing the guard, using only synthetic text.
+  await fs.writeFile(path.join(workspace, "overflow.ini"), ("PORT=8080 " + "a".repeat(80) + "\n").repeat(20000), { mode: 0o600 });
+  const { value: window } = await execute("overflow.ini");
+  assert.equal(window.totalLines, 20000);
+  const workerLimit = largeWindow || historical;
+  if (workerLimit) {
+    assert.ok(Buffer.byteLength(JSON.stringify({ workspace, value: window })) > MAX_INPUT_BYTES);
+  } else {
+    // The npm defaults retain 562 lines of 90 bytes plus separators within 50 KiB.
+    assert.equal(window.lines.length, 562);
+  }
   let shellCalls = 0;
   class NoShell extends Service {
     constructor(ctx) { super(ctx, "shell"); }
@@ -162,11 +177,10 @@ try {
   failures.push(await execute("redaction.ini", { limit: 2 }));
   failures.push(await execute("redaction.ini", { offset: 2 }));
   failures.push(await execute("absent.ini"));
-  await fs.writeFile(path.join(workspace, "overflow.ini"), ("PORT=8080 " + "a".repeat(80) + "\n").repeat(20000), { mode: 0o600 });
   stage = "native-failure-overflow";
   const overflow = await execute("overflow.ini");
-  // New native reads cap output at 50 KiB before the worker's IPC bound.
-  assert.match(overflow.content[0].text, host.version === "0.2.0-rc.2" ? /READ_RESULT_INCOMPLETE/ : /READ_RESULT_SIZE/);
+  const overflowCode = workerLimit ? "READ_RESULT_SIZE" : "READ_RESULT_INCOMPLETE";
+  assert.equal(overflow.content[0].text, `[agent-guard] ${overflowCode}: text read withheld.`);
   failures.push(overflow);
   await fs.writeFile(path.join(workspace, "long-line.ini"), "a".repeat(15000), { mode: 0o600 });
   stage = "native-failure-long-line";
@@ -317,6 +331,7 @@ try {
   assert.ok(hasProtected(afterDisposal.meta));
   const report = {
     schema: 1, fixture: control.fixture, harness_version: host.version, tool_runtime_version: dependencyVersion,
+    fs_entry_sha256: fsDigest, native_lines: window.lines.length, overflow_code: overflowCode,
     filesystem_provider: sandboxed ? "sandbox" : "local",
     node_version: process.version, model_calls: 0, network_calls: 0, shell_calls: shellCalls,
     synthetic_streams: syntheticStreams, baseline_content_exposed: true, baseline_meta_exposed: true,
