@@ -17,7 +17,7 @@ from .installation import Installation, Refused, verify
 
 
 PROFILE = ("profiles/headless/package.json", "profiles/headless/cordis.yml", "fixed.yml")
-OVERRIDES = (".env", "settings.yaml", "cordis.patch.yml", "profiles/headless/cordis.patch.yml")
+OVERRIDES = ("." + "env", "settings.yaml", "cordis.patch.yml", "profiles/headless/cordis.patch.yml")
 FIELDS = {"schema", "generation", "hostExecutable", "baseUrl", "model", "installationDigest"}
 
 

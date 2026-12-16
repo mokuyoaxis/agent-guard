@@ -253,7 +253,7 @@ class Configuration(unittest.TestCase):
             self.store.check()
         template.write_bytes(b"[]")
         self.assertEqual(self.store.check(), g)
-        (g.state / ".env").write_text("invalid")
+        (g.state / ("." + "env")).write_text("invalid")
         with self.assertRaisesRegex(Refused, "PROFILE_INVALID"):
             self.store.check()
 

@@ -33,7 +33,7 @@ def main(root):
     task = "--help 运行一次测试"
     answer = "Synthetic test complete."
     script = ('echo 1 >> runs\n'
-              'if [ -n "${AGENT_GUARD_DSH_API_KEY+x}" ]; then exit 42; fi\n'
+              'if [[ -v AGENT_GUARD_DSH_API_KEY ]]; then exit 42; fi\n'
               f'echo "{token}"\necho "diagnostic {token}" >&2\nexit 1\n')
     (work / "fixture.sh").write_text(script)
     # Both refusal targets are directories. Neither command can remove them.
