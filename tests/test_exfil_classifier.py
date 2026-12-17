@@ -5,6 +5,7 @@ Facts only - no decisions here (that is test_exfil_policy.py).
 import base64
 import json
 import os
+from pathlib import PurePosixPath, PureWindowsPath
 import sys
 import unittest
 
@@ -516,6 +517,27 @@ class PathDetection(unittest.TestCase):
         span = self.only("edit " + inside)
         self.assertEqual(span.rule_id, redaction.RULE_WORKSPACE_PATH)
         self.assertEqual(span.family, FAMILY_PATH)
+
+    def test_pathlike_workspace_matches_string_scan(self):
+        for root in (PurePosixPath(self.workspace), PureWindowsPath("C:/work/agent-guard")):
+            with self.subTest(root=root):
+                text = f"edit {root / 'src' / 'main.py'} and inspect /home/bob/other/log.txt"
+                expected = redaction.scan_text(text, workspace=str(root))
+                self.assertEqual([s.rule_id for s in expected.spans], [
+                    redaction.RULE_WORKSPACE_PATH, redaction.RULE_HOST_ABSOLUTE_PATH])
+                actual = redaction.scan_text(text, workspace=root)
+                self.assertTrue(actual.scanned, actual.error)
+                self.assertEqual(actual, expected)
+                self.assertEqual(detect_paths(text, root), detect_paths(text, str(root)))
+                inside = str(root / "src" / "main.py")
+                self.assertEqual(
+                    redaction.classify_path_candidate(inside, root),
+                    redaction.classify_path_candidate(inside, str(root)),
+                )
+                self.assertEqual(
+                    redaction.classify_path_candidate("/home/bob/other/log.txt", root),
+                    redaction.classify_path_candidate("/home/bob/other/log.txt", str(root)),
+                )
 
     def test_workspace_root_itself_is_flagged(self):
         span = self.only("cd " + self.workspace)

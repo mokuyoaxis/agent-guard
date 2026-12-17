@@ -33,7 +33,7 @@ import os
 import platform
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import unquote
 
 # ------------------------------------------------------------- span types
@@ -1318,7 +1318,10 @@ def _path_is_under(path: str, prefix: str, windows: bool) -> bool:
     return a.startswith(b.rstrip("/") + "/")
 
 
-def classify_path_candidate(raw: str, workspace: Optional[str],
+_Workspace = Optional[Union[str, os.PathLike[str]]]
+
+
+def classify_path_candidate(raw: str, workspace: _Workspace,
                             markers: Optional[Dict[str, Any]] = None,
                             windows: Optional[bool] = None
                             ) -> Optional[PathVerdict]:
@@ -1371,6 +1374,8 @@ def classify_path_candidate(raw: str, workspace: Optional[str],
     # on Windows (turning "/home/alice/work/agent-guard" into
     # "C:\\home\\alice\\work\\agent-guard") and break cross-platform
     # workspace matching. Callers pass the workspace in canonical form.
+    if workspace is not None:
+        workspace = os.fspath(workspace)
     if workspace:
         ws_windows = bool(_WINDOWS_PATH_RE.fullmatch(workspace))
         physical_posix = _to_posix(_normalize_candidate(workspace, ws_windows))
@@ -1442,12 +1447,14 @@ def classify_path_candidate(raw: str, workspace: Optional[str],
     return fact                              # generic absolute path
 
 
-def detect_paths(text: str, workspace: Optional[str] = None,
+def detect_paths(text: str, workspace: _Workspace = None,
                  channel: str = "") -> List[SpanSpec]:
     """Absolute-path spans in `text`, with boundary facts in `notes`.
 
     Fact layer only: ALLOW/SANITIZE/ASK is `policy.decide_spans`'s call.
     """
+    if workspace is not None:
+        workspace = os.fspath(workspace)
     markers = host_markers()
     spans: List[SpanSpec] = []
     occupied: List[Tuple[int, int]] = []
@@ -2715,7 +2722,7 @@ class Exemption:
     def rule_disabled(self, rule_id: str) -> bool:
         return any(fnmatch.fnmatch(rule_id, pat) for pat in self.rules)
 
-    def path_exempt(self, path: str, root: Optional[str] = None) -> bool:
+    def path_exempt(self, path: str, root: _Workspace = None) -> bool:
         if not self.paths or not path:
             return False
         candidates = [path]
@@ -2729,8 +2736,6 @@ class Exemption:
                 parts = rel.split(os.sep)
                 candidates.extend(os.sep.join(parts[i:])
                                   for i in range(1, len(parts)))
-            except ValueError:                # different drives (Windows)
-                pass
             except ValueError:                # different drives (Windows)
                 pass
         return any(fnmatch.fnmatch(cand, pat)
@@ -2825,7 +2830,7 @@ def _parse_allowfile(text: str, source: str) -> Exemption:
     return exemption
 
 
-def load_exemption(workspace: Optional[str], *, read_text=None) -> Exemption:
+def load_exemption(workspace: _Workspace, *, read_text=None) -> Exemption:
     """Read the repo-local exemption file; absent means "no exemptions"."""
     result = Exemption()
     if not workspace:
@@ -2861,7 +2866,7 @@ def load_exemption(workspace: Optional[str], *, read_text=None) -> Exemption:
 
 def apply_exemption(spans: List[SpanSpec], exemption: Exemption,
                     path: Optional[str] = None,
-                    root: Optional[str] = None) -> List[SpanSpec]:
+                    root: _Workspace = None) -> List[SpanSpec]:
     """Drop spans a reviewed exemption covers. Never restores a value."""
     if not exemption.active:
         return spans
@@ -2873,7 +2878,7 @@ def apply_exemption(spans: List[SpanSpec], exemption: Exemption,
 
 
 def scan_text(text: str, channel: str = "",
-              workspace: Optional[str] = None,
+              workspace: _Workspace = None,
               max_bytes: Optional[int] = None,
               path: Optional[str] = None,
               exemption: Optional[Exemption] = None) -> ScanResult:
