@@ -69,6 +69,7 @@ cd agent-guard
 
 | 版本 | 核心变更 |
 |---|---|
+| **[0.4.0-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1)** | 基于 `0.4.0` 的独立 `hotfix` 通道热修（GitHub Pre-release／npm `@hotfix`，不覆盖 `latest` `0.4.0`）：为 Kimi Stop 游标新增 4,096 B 尾段摘要与完整记录边界校验（支持一次性暂停与 `--resync-cursor`）、Exfil 路径分类兼容 `os.PathLike` 工作区，并补齐首次接入前置提示、MCP 双缺失分流与 Kimi `2.9.1` `-p` Stop 边界说明 |
 | **[0.4.0](docs/releases/release-notes-0.4.0.md)** | 新增可选的 DSH 前台 Bash 结果保护，保留可披露的失败诊断和已确认的退出码。附 Guard-lab 五轮合成复验与日志残留记录。 |
 | **[0.3.8](docs/releases/release-notes-0.3.8.md)** | 将 DSH 默认删除适配器扩展至五个精确版本（新增 `0.2.2-rc.5` 与 `0.3.0-alpha.1`，Ubuntu 24.04／Node `24.22.3` 原包 CI 覆盖默认删除、opt-in `exfilBashGuard` 与持久化根会话回放；可选 `readResultGuard` 与正式 Lab 实采维持 `0.1.5-rc.1`／`0.2.0-rc.2`）；新增 Linux 独立 Guard-lab `selective-restore` 演练（17 项校准、独立判分器、安装包 CI）；DSH Lab 配对清单 2 显式锁定宿主／格式／解析器版本，修复同 step 重试回放顺序并补充离线实验 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符（如 `persist-credentials`）与独立密钥库名称；完善恢复冲突交接与 Kimi Code MCP 说明 |
 | **[0.3.7](docs/releases/release-notes-0.3.7.md)** | 对齐 Claude Code／Kimi Code／DSH 对 POSIX LF 续行、混合引号与命令头花括号的预筛。Delete-guard 保留 Shell 字面路径首尾空白，通过受支持的 ANSI-C 字节转义解析 UTF-8 文件名，拒绝依赖 locale 的 Unicode 转义，并覆盖更多 Python／Perl／Node 合法内联删除形态。Cleanup 选择及 MCP 删除／按路径恢复拒绝尾部带空白的目标。Exfil-guard 按命令包装与参数角色识别整环境读取，对齐 DSH Bash 预筛，区分普通数据与执行型 heredoc，在引号还原后保留精确 dotenv 模板豁免，并累计连续正文以脱敏识别到的截断 PEM 及残缺尾标 |
@@ -84,7 +85,7 @@ cd agent-guard
 | **[0.2.7](docs/releases/release-notes-0.2.7.md)** | Cleanup Copilot 计划、共享删除准入控制（容量、预算、速率／重复限制、保护路径）、可选本地 MCP 服务端 |
 | **[0.2.6](docs/releases/release-notes-0.2.6.md)** | Kimi 可选 Stop 恢复反馈与 doctor 检查、DSH Lab 预检诊断、DSH `0.2.1-alpha.4` 默认删除适配、Kimi `2.3.0` Bash profile |
 | **[0.2.5](docs/releases/release-notes-0.2.5.md)** / **[0.2.4](docs/releases/release-notes-0.2.4.md)** | 早期稳定版（显式存储／GC／NOOP 反馈、持久迁移记录与 `trash_index` 查询） |
-| **[0.2.5-rc3](docs/releases/release-notes-0.2.5-rc3.md)** / **[0.2.4-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.2.4-hotfix.1)** | 显式选择的独立通道（对应 npm `rc` 与 `hotfix` 标签，不覆盖稳定版 `latest`）；`0.2.4-hotfix.1` 仅在 `0.2.4` 上回补隔离区控制路径保护 |
+| **[0.2.5-rc3](docs/releases/release-notes-0.2.5-rc3.md)** / **[0.2.4-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.2.4-hotfix.1)** | 早期可选通道版本（`0.2.5-rc3` 位于 npm `rc`；`0.2.4-hotfix.1` 仅在 `0.2.4` 上回补隔离区控制路径保护，当前 `@hotfix` 标签已指向 `0.4.0-hotfix.1`，旧版仍可按精确版本号安装） |
 
 说明：自 `0.2.7` 起引入的删除准入限制可能拒绝此前版本能够直接放行的批量或无保护删除。从旧版本升级时需显式执行安装或更新步骤，系统不会自动迁移既有全局 Skill 或宿主配置。
 

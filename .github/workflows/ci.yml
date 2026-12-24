@@ -24,13 +24,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Python 3.9 has no Ubuntu 26.04 build; keep the full matrix on 24.04.
+        # Python 3.9 has no Ubuntu 26.04 build; keep the full 3.9-3.13 matrix on 24.04.
+        # On macos-latest, test the boundary versions (3.9 without tomllib and 3.13
+        # with full doctor/TOML coverage) so pushes do not exhaust GitHub's macOS
+        # arm64 runner acquisition pool.
         os: [ubuntu-24.04, macos-latest]
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        exclude:
+          - os: macos-latest
+            python-version: "3.10"
+          - os: macos-latest
+            python-version: "3.11"
+          - os: macos-latest
+            python-version: "3.12"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -41,7 +51,7 @@ jobs:
 
       - name: Upload test log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-log-${{ matrix.os }}-py${{ matrix.python-version }}
           path: test-output.txt
@@ -65,11 +75,11 @@ jobs:
     name: Guard-lab selective restore / installed npm package
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22.23.2"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.10"
       - name: Pack, install offline and verify the standalone example
@@ -93,13 +103,13 @@ jobs:
       matrix:
         version: ["0.2.2-rc.5", "0.3.0-alpha.1"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.22.3"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Load the packed plugin in clean profiles and exercise native Delete + Exfil Bash
@@ -125,13 +135,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.22.3"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install the packed launcher and locked host, then run a loopback task
@@ -154,11 +164,11 @@ jobs:
     name: DSH adapter runtime smoke
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22.23.2"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Import and initialize adapter with mocked host services
@@ -177,8 +187,8 @@ jobs:
       matrix:
         python-version: ["3.10", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install optional official SDK
@@ -190,11 +200,11 @@ jobs:
     name: DSH native Lab capture / Node22
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22.23.2"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Native session decoder and capture regressions (no model)
@@ -204,9 +214,9 @@ jobs:
     name: Windows Core RC gate / Py3.13
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -236,7 +246,7 @@ jobs:
 
       - name: Upload Windows Core test log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-core-py3.13-test-log
           path: windows-core-test-output.txt

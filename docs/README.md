@@ -147,6 +147,7 @@ coverage rather than treating every historical result as current acceptance.
 
 | Document / 文档 | Scope / 范围 |
 |---|---|
+| [0.4.0-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1) | 基于 `0.4.0` 的独立 `hotfix` 通道热修（不覆盖 `latest`）：Kimi Stop 游标尾段摘要与记录边界校验、Exfil `os.PathLike` 工作区归一、首次接入前置提示与 MCP／Kimi `-p` 边界说明 |
 | [0.4.0](releases/release-notes-0.4.0.md) | 受控 DSH 前台 Bash 输出保护、历史与请求复核、原始日志残留 |
 | [0.3.8](releases/release-notes-0.3.8.md) | 扩展 DSH 默认删除至五精确版本（新增 `0.2.2-rc.5`／`0.3.0-alpha.1`）并在 Ubuntu 验证 opt-in `exfilBashGuard`；新增 Linux Guard-lab `selective-restore` 独立演练；收紧 DSH Lab 配对锁定与离线 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符与独立密钥库名称，并完善恢复冲突交接与 Kimi Code MCP 说明 |
 | [0.3.7](releases/release-notes-0.3.7.md) | 补强 POSIX LF 续行、多端预筛、Shell 字面路径、UTF-8 ANSI-C 字节转义与内联删除分类；Cleanup 选择及 MCP 删除／按路径恢复拒绝尾部带空白的目标；完善整环境读取、heredoc 区分、精确 dotenv 模板豁免及截断 PEM 连续正文与残缺尾标脱敏 |
