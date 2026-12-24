@@ -167,9 +167,45 @@ trash location and session. A POSIX lock and atomic checkpoint prevent
 concurrent Stop calls from emitting the same records again. Cursors record
 emission, **not model acknowledgement**. Cancellation, exhausted model/step
 budgets, failed hook launch or host changes can still prevent delivery.
-Cursor corruption or replacement/truncation of the append-only audit produces
-an explicit feedback-unavailable message; it does not rewind silently or
-modify recovery data. Inspect `restore.py list` from the original workspace.
+
+Each cursor records `(device, inode, offset)` together with a bounded tail
+digest (`tail_bytes` / `tail_sha256`) covering up to the last 4,096 bytes
+ending at the last complete newline-terminated audit record (`0` / `null`
+when `offset == 0`). If the filesystem device number changes across a
+remount (for example on Android / PRoot) while `inode`, `offset <= size`,
+and the tail digest still match, Stop syncs the new `device` and stays quiet
+or reports only newly appended records. The tail digest checks local
+continuity of that trailing 4,096-byte window only; it does not authenticate
+earlier portions of the log beyond 4,096 bytes.
+
+Legacy cursors written by earlier versions (`device`, `inode`, `offset` only)
+upgrade automatically to store the tail digest once they pass a normal
+same-device check (or at `offset == 0`). When continuity cannot be verified —
+either a legacy cursor (`offset > 0`) whose `device` changed before upgrading,
+or a tail-digest mismatch such as an equal-length in-place replacement — Stop
+does **not** silently skip records, backfill a digest from unverified bytes,
+or replay earlier history. Instead, it pauses feedback for that cursor, emits
+a one-time notice with `restore.py list --json` and manual resync guidance,
+stays quiet on subsequent idle turns, and re-alerts if new recovery records
+for that session are appended while paused.
+
+**Manual recovery and resync:** keep `.agent-trash/` and `audit.jsonl` intact
+and inspect `restore.py list` (or `restore.py list --json`) from the original
+workspace with the same `AGENT_GUARD_WORKSPACE` / `AGENT_GUARD_TRASH`
+settings. To resume after checking recovery state, either start a new Kimi
+session, or — for a paused cursor — re-anchor it to the current complete end
+of `audit.jsonl` from the original workspace:
+
+```sh
+python3 /absolute/path/to/agent-guard/adapters/kimi-code/stop_feedback.py --resync-cursor <64-hex-cursor-id>
+```
+
+`--resync-cursor` validates the paused cursor against the current workspace
+and trash scope and never modifies audit or quarantine data. Structural
+errors (`inode` change, audit truncation, corrupt cursor JSON/fields, or
+symlinked cursor/directory paths) keep the explicit `Recovery feedback
+unavailable` message without advancing the cursor; inspect `restore.py list`
+and start a new session.
 
 The scope is the session, not an authenticated agent identity. A parent and
 child sharing a session/workspace may have their records emitted by whichever
