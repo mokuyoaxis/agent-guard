@@ -17,19 +17,40 @@ Local and bounded MCP checks have passed; they do not activate or certify a
 new installation. Claude model work remains deferred and native hooks retain
 their separately recorded evidence.
 
+For a fresh machine or first-time setup, you can start with the compact
+[first-use preflight preamble](#first-use-preflight-preamble) (or paste it
+ahead of the full prompt) to verify the package root, Python/venv/pip
+prerequisites, and Core vs. MCP branching before editing host configuration.
+
+<a id="first-use-preflight-preamble"></a>
+
+## First-use preflight preamble / 首次接入前置提示
+
+Use this compact preamble on a new environment (alone for initial readiness
+checks, or combined with the full prompt below when explicit setup scope is
+already authorized):
+
+```text
+先确认我的目标是使用本地命令（Core CLI）、接入 Agent 工具（MCP）还是拦截原生操作（Hook／插件）。
+如果我给的是 npm 安装前缀目录，先定位其中的 node_modules/@mokuyoaxis/agent-guard，再报告已安装版本、完整包根及入口是否可用、工作区和宿主配置作用域。不要复制私有配置或凭据。
+
+只用本地命令时先验证零依赖 Core（Python 3.9+）。接入 MCP 时先检查选定的 Python 版本（需 3.10+）、venv、ensurepip、pip（是否支持 --python，需 pip 22.3+）以及所选包要求的 SDK 版本。缺少 ensurepip 时确认现有 pip 支持 --python，再按 MCP 指南走 --without-pip 备用步骤；若 ensurepip 与系统 pip 同时缺失，不要修改系统 Python，明确说明 Core 当前仍可完成哪些操作以及需要操作者补充的环境组件。将依赖缺失与网络／下载超时分别记录。
+
+使用同一 Python 解释器、工作区与隔离目录设置运行 doctor mcp；通过后再在已授权范围内注册宿主配置。重新连接宿主，核对工具清单并调用只读 status。逐项区分并报告包可用、本地服务可用、宿主调用通过与原生拦截状态；写入或恢复演练另看明确授权，且仅使用专门创建的合成样本。
+```
+
 ## Copyable prompt
 
 ```text
 请为以下工作区接入 Agent Guard：
-完整安装根：/absolute/path/to/agent-guard
+完整安装根（或 npm --prefix 安装目录）：/absolute/path/to/agent-guard
 工作区：/absolute/path/to/workspace
 已授权配置范围：填写项目级或用户明确授权的宿主配置／Skill 目录
 
-先读取该安装的 adapters/INTEGRATION.md、相关 Skill 和宿主指南。
-识别实际宿主版本、系统、工具及配置作用域，核对相应官方接入文档。
+先确认目标（本地 Core CLI、共享 MCP 工具，或原生执行前拦截），若提供的是 npm 前缀目录，先定位 node_modules/@mokuyoaxis/agent-guard 并核对版本与入口。读取该安装的 adapters/INTEGRATION.md、相关 Skill 和宿主指南，识别实际宿主版本、系统、工具及配置作用域，核对相应官方接入文档。
 只检查本次需要的配置字段，不把凭据、provider 路由或完整配置复制到上下文。
 
-保持完整安装，确认 Core、Cleanup 等入口实际存在。优先用该安装的
+保持完整安装，确认 Core、Cleanup 等入口实际存在。零依赖 Core 需 Python 3.9+；可选 MCP 需 Python 3.10+ 与独立虚拟环境中的对应固定 SDK。准备 MCP 环境前先检查 venv、ensurepip、现有 pip（是否支持 --python）与网络可达性：缺 ensurepip 且 pip 22.3+ 可用时采用 --without-pip 备用步骤；两者都缺失时不要修改系统 Python，保留可用的 Core 工作流并向操作者列出缺少的组件，依赖缺失与网络超时分别记录。优先用该安装的
 install_skill.py 预览并注册 delete-guard 目录链接；已有授权范围内审阅后可执行，
 更新保留旧 Skill 备份。旧包没有安装器时使用其完整包入口，不复制 Core 或改
 PYTHONPATH 拼装另一份安装。不要调用该版本尚未提供的工具。

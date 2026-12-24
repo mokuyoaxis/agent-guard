@@ -235,7 +235,12 @@ Version 0.2.6 provides a separate, opt-in POSIX Stop hook. It supplies
 actual transaction IDs, state/restore commands, retained-storage guidance and
 full GC commands, then asks for one extra response after the initial answer.
 The initial answer may already be inaccurate, and the model can still omit
-details. Emission cursors track notices, not model acknowledgement.
+details. Emission cursors track notices, not model acknowledgement. In local
+loopback checks on Kimi Code `2.9.1`, Stop follow-up turns ran in persistent
+`kimi acp` sessions, whereas one-shot `kimi -p` sent `SIGTERM` to slower Stop
+hooks during teardown (~500 ms) and did not send a follow-up request even when
+an immediate hook exited `2` in time; quarantine data and `restore.py list`
+remain intact regardless.
 
 Restoring files returns them to their original location; it does not free
 total disk space. GC permanently removes recovery copies and remains an

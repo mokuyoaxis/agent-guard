@@ -168,6 +168,19 @@ concurrent Stop calls from emitting the same records again. Cursors record
 emission, **not model acknowledgement**. Cancellation, exhausted model/step
 budgets, failed hook launch or host changes can still prevent delivery.
 
+**Persistent sessions vs. one-shot `kimi -p`:** Optional Stop follow-up
+answers target persistent sessions (such as interactive or `kimi acp`
+sessions). In local loopback checks on Kimi Code `2.9.1` (no external model
+calls), persistent `kimi acp` waited for both immediate and 2-second-delayed
+Stop hooks, sent the follow-up model request with the hook stderr, emitted
+the supplementary reply after `end_turn`, and closed the cycle with
+`stop_hook_active: true`. By contrast, one-shot `kimi -p` sent `SIGTERM` to
+running Stop hooks roughly 500 ms into process teardown (stopping slower
+hooks before they wrote a cursor), and even when an immediate probe wrote its
+cursor and exited `2` before teardown, `kimi -p` exited `0` without sending
+a follow-up model request. Quarantine copies, audit logs, and `restore.py
+list` are unaffected either way.
+
 Each cursor records `(device, inode, offset)` together with a bounded tail
 digest (`tail_bytes` / `tail_sha256`) covering up to the last 4,096 bytes
 ending at the last complete newline-terminated audit record (`0` / `null`
@@ -258,6 +271,15 @@ sentinel changes `feedback.model_delivery`. These additions ship in
   Stop Python startup failure produced one feedback-unavailable continuation;
   it did not undo the preceding Bash call. These were fixed loopback-response
   trials of the actual CLIs, not new real-model trials.
+- **One-shot `kimi -p` does not run Stop follow-up turns in `2.9.1`.** Fixed
+  loopback trials comparing `kimi -p` and persistent `kimi acp` on Kimi Code
+  `2.9.1` confirmed that `kimi -p` sends `SIGTERM` to slower Stop hooks after
+  ~500 ms during process exit and does not dispatch a follow-up request even
+  when an immediate hook exits `2` in time; persistent `kimi acp` completed
+  both immediate and 2-second-delayed Stop callbacks. See
+  [Optional recovery feedback](#optional-recovery-feedback-unreleased-checkout-addition).
+  `PreToolUse` interception and quarantine recovery data are separate from
+  Stop delivery.
 - **ASK is not supported by this host's hook contract.** Even outside
   `kimi --auto`, Kimi 0.42.0 treats `permissionDecision: "ask"` as allow.
   This adapter therefore maps Core ASK to exit 2 (BLOCK). The failure class

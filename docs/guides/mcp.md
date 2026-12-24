@@ -19,7 +19,7 @@ packages. This adapter separately uses the official MIT-licensed Python
 interpreter in a dedicated virtual environment. The SDK and its dependencies
 are optional and are not installed by the existing Core/CLI or by npm.
 
-From a checkout or package containing `adapters/mcp/`:
+From a checkout or package containing `adapters/mcp/` (for an `npm install --prefix <dir> @mokuyoaxis/agent-guard` installation, the package root is `<dir>/node_modules/@mokuyoaxis/agent-guard`):
 
 ```sh
 python3 -m venv /absolute/path/to/agent-guard-mcp-venv
@@ -33,6 +33,27 @@ If the existing Python lacks `ensurepip`, and an existing pip supports
 python3 -m venv --without-pip /absolute/path/to/agent-guard-mcp-venv
 python3 -m pip --python /absolute/path/to/agent-guard-mcp-venv/bin/python install -r /absolute/path/to/agent-guard/adapters/mcp/requirements.txt
 ```
+
+If **both `ensurepip` and a system `pip` are missing** (common on minimal
+Debian/Ubuntu images), neither path above can bootstrap the virtual
+environment on its own:
+
+- **Do not overwrite or modify system Python** to force MCP setup.
+- **Core CLI remains usable immediately** on Python 3.9+ without third-party
+  packages (`check.py`, `safe_delete.py`, `restore.py`, `gc.py`, `status.py`,
+  `cleanup.py`, and non-MCP `doctor.py` checks).
+- To enable MCP, have the operator provide a Python 3.10+ environment with
+  `venv`/`ensurepip` or `pip` 22.3+ (for example, installing the distro's
+  `python3-venv` / `python3-pip` packages where authorized, or using a
+  user-owned Python environment), then install `adapters/mcp/requirements.txt`
+  into the dedicated virtual environment and run `doctor mcp`.
+- Keep **missing local packaging tools** (`ensurepip`/`pip`) separate from
+  **package-index network timeouts** when diagnosing setup failures. In
+  restricted or unreliable networks, an operator may pre-download verified
+  wheels matching the target Python and platform for
+  `adapters/mcp/requirements.txt`, install offline into the dedicated venv
+  (`--no-index --find-links /path/to/wheels`), and confirm both `pip check`
+  and `doctor mcp` before registering the client.
 
 The adapter accepts the pinned SDK 2.3.0; other SDK versions are rejected
 until separately validated. Transitive dependency versions are resolved by
