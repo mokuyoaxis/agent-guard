@@ -153,15 +153,19 @@ Profiles live beside their adapters as `compatibility.json`. They describe
 only the host-facing version command and the narrow contract already covered
 by that adapter. Core policy remains shared and is not copied into profiles.
 
-The 0.2.6 Kimi profile lists exact versions `0.42.0`, `2.1.1` and
-`2.3.0`. The [2.3.0 prompt/ACP root-Bash evidence](../reports/test-report-kimi-code-block.md#kimi-230-acceptance)
-does not extend the separately pinned Lab helper, subagent coverage or real-model
-claims. A valid 2.3.0 setup can now be `CURRENT` without a baseline; live
+The Kimi profile lists exact versions `0.42.0`, `2.1.1`, `2.3.0`, and (on
+`main` post-`0.4.0-hotfix.1`) `2.9.1`. The
+[2.3.0 prompt/ACP root-Bash evidence](../reports/test-report-kimi-code-block.md#kimi-230-acceptance)
+and the 6-case `2.9.1` zero-model `PreToolUse` loopback checks
+([capability matrix](harness-capabilities.md#current-coverage)) do not extend
+the separately pinned Lab helper, subagent coverage or real-model claims. A
+valid `2.3.0` or `2.9.1` setup can be `CURRENT` without a baseline; live
 interception and feedback delivery still retain their independent status.
 Updating the profile changes its runtime fingerprint, so an old baseline can
 report `DRIFTED`. Review that change before selecting a new private baseline;
-the update does not overwrite an existing one. Published 0.2.5 retains its
-earlier list, and unlisted versions remain `STALE`.
+the update does not overwrite an existing one. Published `0.4.0` and
+`0.4.0-hotfix.1` retain the earlier list through `2.3.0`, and unlisted versions
+remain `STALE`.
 
 Adding a profile for an unlisted host does not make it supported: the host
 still needs a blocking pre-tool event and the bounded acceptance evidence in

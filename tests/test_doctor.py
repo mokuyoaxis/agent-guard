@@ -547,7 +547,8 @@ class DoctorTests(unittest.TestCase):
             ("0.42.0", "kimi, version 0.42.0", "CURRENT", 0),
             ("2.1.1", "Kimi Code CLI 2.1.1", "CURRENT", 0),
             ("2.3.0", "2.3.0", "CURRENT", 0),
-            ("2.3.1", "2.3.1", "STALE", 1),
+            ("2.9.1", "2.9.1", "CURRENT", 0),
+            ("2.9.2", "2.9.2", "STALE", 1),
         )
         for version, output, status, exit_code in versions:
             with self.subTest(version=version):

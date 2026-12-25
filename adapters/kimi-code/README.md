@@ -4,7 +4,7 @@
 
 > [!NOTE]
 > **Verified versions & boundaries:**
-> - **Native Bash hooks (`0.42.0`, `2.1.1`, `2.3.0`):** `0.42.0` / `2.1.1` verified exit-2 `Bash` blocking ([bounded report](../../docs/reports/test-report-kimi-code-block.md)); `0.2.6+` adds Kimi **`2.3.0`** (16 prompt-CLI and ACP root-`Bash` loopback trials without external model calls) plus optional [Stop recovery feedback](#optional-recovery-feedback-unreleased-checkout-addition) and doctor checks. Subagents, other tools, and hook-absence/timeout paths retain their recorded limits.
+> - **Native Bash hooks (`0.42.0`, `2.1.1`, `2.3.0`, `2.9.1`):** `0.42.0` / `2.1.1` verified exit-2 `Bash` blocking ([bounded report](../../docs/reports/test-report-kimi-code-block.md)); `0.2.6+` adds Kimi **`2.3.0`** (16 prompt-CLI and ACP root-`Bash` loopback trials without external model calls) plus optional [Stop recovery feedback](#optional-recovery-feedback-unreleased-checkout-addition) and doctor checks; `main` (post-`0.4.0-hotfix.1`) adds **`2.9.1`** to `compatibility.json` after 6 zero-model `PreToolUse` loopback checks (`ALLOW`, brace `BLOCK`, `ASK` hard-deny, relocate + byte/mode restore, opt-in `AGENT_GUARD_EXFIL_BASH=1`, and missing-Python fail-closed). Subagents, other tools, and hook-absence/timeout paths retain their recorded limits.
 > - **MCP + native handoff (`0.3.0`):** Kimi `2.3.0` completed MCP maintenance ([acceptance](../../docs/reports/test-report-maintenance-0.3.0.md#host-acceptance)), and the [2026-11-12 handoff trial](../../docs/reports/test-report-maintenance-0.3.0.md#native-interception-to-mcp-handoff-2026-11-12) observed a live root `Bash` block -> saved MCP plan -> terminal approval -> original-session 71-root execution and independent recovery (noting native vs. MCP session budgets are not auto-aligned).
 > - **Guard-lab experiments:** Separate honeytoken pairs ([Lab report](../../docs/reports/test-report-kimi-guard-lab.md)) and the [private capture/review helper](harness/README.md) remain pinned to `2.1.1`; a local `doctor` pass does not rerun them.
 
@@ -125,7 +125,7 @@ refuses known credential values and secret-source references with exit
 
 ## Optional recovery feedback
 
-The tested 0.42.0, 2.1.1 and 2.3.0 success-hook paths do not include the hook's
+The tested 0.42.0, 2.1.1, 2.3.0 and 2.9.1 success-hook paths do not include the hook's
 recovery explanation in the next model request. A successful Bash result
 alone can therefore hide that the guard already moved files to quarantine.
 Version 0.2.6 adds a separate, opt-in **POSIX Stop hook**. It is not included
