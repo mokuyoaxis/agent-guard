@@ -18,7 +18,8 @@ class IntegrityTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        # Match the launcher's resolved ROOT when creating the in-process baseline.
+        self.root = Path(tmp.name).resolve()
         self.install = self.root / "guard copy"
         for name in integrity.GUARD_FILES:
             target = self.install / name

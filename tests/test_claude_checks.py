@@ -127,7 +127,8 @@ class OfflineChecks(unittest.TestCase):
         result = subprocess.run([shutil.which("sh"), "-c", cmd], cwd=self.root,
                                 check=True, capture_output=True, timeout=30)
         reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertEqual(json.loads(reason), [str(script)])
+        # The bridge uses pwd -P even when TMPDIR includes a symlink.
+        self.assertEqual(json.loads(reason), [str(script.resolve())])
         self.assertEqual(list(self.root.iterdir()), [folder])
 
     def test_checker_truncated_output_is_refused(self):
