@@ -17,7 +17,7 @@ class PackageManifestTests(unittest.TestCase):
 
     def test_scoped_public_candidate_identity(self):
         self.assertEqual(self.manifest["name"], "@mokuyoaxis/agent-guard")
-        self.assertEqual(self.manifest["version"], "0.4.0")
+        self.assertEqual(self.manifest["version"], "0.4.1")
         self.assertNotIn("private", self.manifest)
         self.assertEqual(
             self.manifest.get("publishConfig"), {"access": "public"})
@@ -32,6 +32,9 @@ class PackageManifestTests(unittest.TestCase):
         self.assertNotIn(".internal", files)
 
     def test_every_bin_target_is_present_and_executable(self):
+        self.assertEqual(len(self.manifest["bin"]), 20)
+        self.assertEqual(self.manifest["bin"]["agent-guard-evidence"], "./adapters/claude/delivery.py")
+        self.assertEqual(self.manifest["bin"]["agent-guard-claude"], "./adapters/claude/integrity.py")
         for command, relative in self.manifest["bin"].items():
             with self.subTest(command=command):
                 target = ROOT / relative
@@ -39,7 +42,9 @@ class PackageManifestTests(unittest.TestCase):
                 self.assertTrue(os.access(target, os.X_OK))
                 self.assertEqual(
                     target.read_text(encoding="utf-8").splitlines()[0],
-                    "#!/usr/bin/env -S python3 -IB" if command == "agent-guard-dsh" else "#!/usr/bin/env python3",
+                    {"agent-guard-dsh": "#!/usr/bin/env -S python3 -IB",
+                     "agent-guard-evidence": "#!/usr/bin/env -S python3 -ISB",
+                     "agent-guard-claude": "#!/usr/bin/env -S python3 -ISB"}.get(command, "#!/usr/bin/env python3"),
                 )
 
     def test_live_sentinel_bin_is_not_a_silent_noop(self):
@@ -92,7 +97,6 @@ class PackageManifestTests(unittest.TestCase):
         self.assertIn("--type", edit_help.stdout)
 
     def test_controlled_dsh_launcher_and_install_lock(self):
-        self.assertEqual(len(self.manifest["bin"]), 18)
         self.assertEqual(self.manifest["bin"]["agent-guard-dsh"], "./adapters/dsh/controlled/cli.py")
         directory = ROOT / "adapters/dsh/controlled"
         if os.name == "posix" and ((ROOT / "package.json").stat().st_mode & 0o444) == 0o444:

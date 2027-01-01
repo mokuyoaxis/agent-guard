@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 sys.dont_write_bytecode = True
 
+from adapters.claude import settings as claude_settings
 from core.dialects import resolve_dialect
 
 
@@ -166,6 +167,7 @@ def _runtime_fingerprint(
     if harness == "claude":
         paths.update({
             CLAUDE_BRIDGE,
+            CLAUDE_BRIDGE.with_name("checked_hook.py"),
             ROOT / "adapters" / "claude" / "pre_tool_use.py",
         })
     else:
@@ -514,6 +516,124 @@ def _check_kimi_feedback(config: Optional[dict]) -> FeedbackDiagnosis:
                              problems, command, fingerprint)
 
 
+def _claude_handler_errors(group, handler):
+    errors = {}
+    if group.get("matcher") != "Bash":
+        errors["matcher"] = "Claude matcher must be exactly Bash for this checked installation"
+    if handler.get("type") != "command":
+        errors["type"] = "Claude hook handler must have type=command"
+    if handler.get("async", False) is not False:
+        errors["async"] = "Claude hook must be synchronous; async hooks cannot block"
+    if "if" in handler:
+        errors["if"] = "Claude hook must not have an `if` filter that can skip Bash calls"
+    if handler.get("args"):
+        errors["args"] = "Claude hook must not add separate `args` to the checked shell command"
+    timeout = handler.get("timeout", 600)
+    if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1:
+        errors["timeout"] = "Claude hook timeout must be a positive integer"
+    return errors
+
+
+def _claude_layer_issues(group, handler):
+    # Only field names leave the snapshot check, never command tokens or filters.
+    issues = list(_claude_handler_errors(group, handler))
+    if handler.get("asyncRewake", False) is not False:
+        issues.append("asyncRewake")
+    if handler.get("onFailure") != "block":
+        issues.append("onFailure")
+    problems, _ = _bridge_command(handler["command"], CLAUDE_BRIDGE)
+    if problems:
+        issues.append("command")
+    return issues
+
+
+def _diagnose_claude_layers(sources, version, *, setting_sources=claude_settings.FILE_SOURCES,
+                            site_packages: Path | None = None):
+    from adapters.claude import checks
+
+    report = claude_settings.resolve(sources, version, setting_sources, _claude_layer_issues)
+    report["dependencies"] = (checks.dependencies(site_packages) if site_packages is not None
+                              else {"status": "NOT_CHECKED"})
+    report["hook_audit"] = checks.hook_audit(ROOT / "adapters")
+    return report
+
+
+def _add_layer_options(parser):
+    group = parser.add_argument_group("offline Claude settings snapshot")
+    group.add_argument("--layers", action="store_true", help="inspect only explicitly supplied layers")
+    group.add_argument("--layer", action="append", metavar="NAME=PATH",
+                       help="JSON file for user, project, local, cli or managed (repeatable)")
+    group.add_argument("--empty-layers", metavar="NAMES", help="comma-separated confirmed empty layers")
+    group.add_argument("--setting-sources", metavar="NAMES",
+                       help="enabled file layers (default: user,project,local)")
+    group.add_argument("--claude-version", metavar="X.Y.Z", help="snapshot host version")
+    group.add_argument("--site-packages", type=Path, help="inspect FastMCP metadata in this directory")
+
+
+def _print_layer_report(report):
+    print(f"Claude snapshot: {report['status']} (version {report['version'] or 'unknown'})")
+    print(f"Host interception: {report['host_interception']}")
+    for name, origin in report["sources"].items():
+        print(f"  {name}: {ascii(origin['file']) if 'file' in origin else 'confirmed empty'}")
+    if report["unknown_sources"]:
+        print("Unknown sources:", ", ".join(report["unknown_sources"]))
+    print("Managed hooks only:", report["managed_only"])
+    for item in report["disable_chain"]:
+        print(f"  {item['source']}.disableAllHooks = {item['value']}")
+    for handler in report["handlers"]:
+        print(f"  {handler['source']}.{handler['key']}")
+        if handler["issues"]:
+            print("    Invalid fields:", ", ".join(handler["issues"]))
+        if "suppressed_by" in handler:
+            print("    Suppressed by:", handler["suppressed_by"])
+    for problem in report["problems"]:
+        print("Problem:", json.dumps(problem))
+    for name in ("dependencies", "hook_audit"):
+        check = report[name]
+        print(f"{name}: {check['status']}")
+        for finding in check.get("findings", []):
+            print("  ", json.dumps(finding))
+        for error in check.get("errors", []):
+            print("  Error:", error)
+
+
+def _run_layer_check(parser, args):
+    if (args.config is not None or args.probe or args.check_drift or args.host_executable is not None
+            or args.baseline is not None or args.write_baseline is not None or args.live_sentinel
+            or args.sentinel_output is not None or args.sentinel_timeout is not None):
+        parser.error("--layers cannot be combined with single-file, probe, drift or sentinel options")
+    if args.claude_version is not None and not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", args.claude_version):
+        parser.error("--claude-version requires X.Y.Z")
+    enabled = claude_settings.FILE_SOURCES
+    if args.setting_sources is not None:
+        enabled = tuple(args.setting_sources.split(",")) if args.setting_sources else ()
+        if not set(enabled).issubset(claude_settings.FILE_SOURCES) or len(set(enabled)) != len(enabled):
+            parser.error("--setting-sources accepts user,project,local without duplicates")
+    names = (*claude_settings.FILE_SOURCES, "cli", "managed")
+    sources = {}
+    if args.empty_layers is not None:
+        for name in args.empty_layers.split(","):
+            if name not in names or name in sources:
+                parser.error("--empty-layers requires distinct layer names")
+            sources[name] = {}
+    for spec in args.layer or ():
+        name, _, path = spec.partition("=")
+        if name not in names or not path or name in sources or path.lstrip().startswith(("{", "[")):
+            parser.error("--layer requires a unique NAME=PATH for user, project, local, cli or managed")
+        sources[name] = Path(path)
+
+    report = _diagnose_claude_layers(sources, args.claude_version, setting_sources=enabled,
+                                     site_packages=args.site_packages)
+    report["setting_sources"] = list(enabled)
+    if args.json:
+        print(json.dumps(report))
+    else:
+        _print_layer_report(report)
+    return int(report["status"] not in ("CONFIGURED", "USER_DISABLED")
+               or report["dependencies"]["status"] not in ("NOT_CHECKED", "NO_MATCH")
+               or report["hook_audit"]["status"] != "NO_MATCH")
+
+
 def _check_claude_config(
         config_path: Path,
 ) -> tuple[list[str], Optional[tuple[Path, Path, Path]], Optional[str]]:
@@ -543,10 +663,7 @@ def _check_claude_config(
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
             continue
         for handler in group["hooks"]:
-            if (isinstance(handler, dict)
-                    and isinstance(handler.get("command"), str)
-                    and any(marker in handler["command"]
-                            for marker in ("hook_bridge.sh", "pre_tool_use.py"))):
+            if isinstance(handler, dict) and claude_settings.is_guard(handler):
                 candidates.append((group, handler))
     if not candidates:
         return problems + [
@@ -556,19 +673,8 @@ def _check_claude_config(
             "expected exactly one agent-guard PreToolUse hook in selected Claude settings"], None, None
 
     group, handler = candidates[0]
-    if group.get("matcher") != "Bash":
-        problems.append("Claude matcher must be exactly Bash for this checked installation")
-    if handler.get("type") != "command":
-        problems.append("Claude hook handler must have type=command")
-    if handler.get("async", False) is not False:
-        problems.append("Claude hook must be synchronous; async hooks cannot block")
-    if "if" in handler:
-        problems.append("Claude hook must not have an `if` filter that can skip Bash calls")
-    if handler.get("args"):
-        problems.append("Claude hook must not add separate `args` to the checked shell command")
+    problems.extend(_claude_handler_errors(group, handler).values())
     timeout = handler.get("timeout", 600)
-    if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1:
-        problems.append("Claude hook timeout must be a positive integer")
     command_problems, bridge_command = _bridge_command(handler.get("command"), CLAUDE_BRIDGE)
     problems.extend(command_problems)
     fingerprint = None
@@ -583,6 +689,7 @@ def _check_claude_config(
             "event": "PreToolUse",
             "matcher": group.get("matcher"),
             "handler_type": handler.get("type"),
+            "on_failure": handler.get("onFailure"),
             "async": bool(handler.get("async", False)),
             "command_tokens": [str(part) for part in bridge_command],
             "timeout": timeout,
@@ -759,6 +866,7 @@ def main(argv: Optional[list[str]] = None, *, _include_mcp=True) -> int:
     claude.add_argument(
         "--config", help="Claude settings.json (defaults to .claude/settings.json in cwd)")
     if _include_mcp:
+        _add_layer_options(claude)
         mcp = subcommands.add_parser("mcp", help="diagnose an explicit local MCP server (no model call)")
         mcp.add_argument("--python", default=sys.executable,
                          help="Python in the optional MCP SDK environment (default: current interpreter)")
@@ -808,7 +916,7 @@ def main(argv: Optional[list[str]] = None, *, _include_mcp=True) -> int:
             help="new evidence directory for --live-sentinel (default: private temp dir)",
         )
         command.add_argument(
-            "--sentinel-timeout", type=int, default=180, metavar="SECONDS",
+            "--sentinel-timeout", type=int, metavar="SECONDS",
             help="live sentinel timeout, 15..600 seconds (default: 180)",
         )
     args = parser.parse_args(argv)
@@ -839,6 +947,14 @@ def main(argv: Optional[list[str]] = None, *, _include_mcp=True) -> int:
         else:
             print(render(report), end="")
         return 0 if report["status"] == "PASS" else 1
+    if args.harness == "claude" and _include_mcp:
+        if args.layers:
+            return _run_layer_check(parser, args)
+        if any(value is not None for value in (args.layer, args.empty_layers, args.setting_sources,
+                                                args.claude_version, args.site_packages)):
+            parser.error("snapshot options require --layers")
+    if args.sentinel_timeout is None:
+        args.sentinel_timeout = 180
     if args.write_baseline is not None and not args.probe:
         parser.error("--write-baseline requires --probe")
     if args.live_sentinel and args.write_baseline is not None:

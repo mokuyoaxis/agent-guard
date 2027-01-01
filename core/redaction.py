@@ -1033,7 +1033,10 @@ def _note_context(text: str, index: int) -> str:
     """The introduction of a match: 'prose' or 'key=<word>'."""
     line_start = text.rfind("\n", 0, index) + 1
     prefix = text[line_start:index]
-    match = re.search(r"([A-Za-z_][A-Za-z0-9_\-]*)\s*[:=]\s*[\"']?\s*$", prefix)
+    # Start once per identifier run. Leading digits and hyphens can precede
+    # the captured key, but do not themselves belong to its first character.
+    match = re.search(r"(?<![A-Za-z0-9_-])[0-9-]*([A-Za-z_][A-Za-z0-9_-]*)"
+                      r"\s*[:=]\s*(?:[\"']\s*)?$", prefix)
     return "key=" + match.group(1) if match else "prose"
 
 
@@ -1631,19 +1634,24 @@ _STORE_SUFFIX_ALT = "|".join(re.escape(s.lstrip(".")) for s in
 # path-qualified, quoted, or standalone. Backtick/quote/space/`=`/`/` are
 # the positions a file name really appears in. A hyphen joining words
 # (persist-credentials) is part of the identifier, not a path separator.
-SECRET_STORE_RE = re.compile(
-    r"(?<![.\w])(?<!\w-)(?:[\w@~$%{}-]*[\\/])?(?:" + _STORE_NAME_ALT + r")"
-    r"(?![\w-]|\.[A-Za-z])"
-    r"|(?<![.\w])[\w@~$%{}-]*(?:[\\/][\w.-]+)*\.(?:"
-    + _STORE_SUFFIX_ALT + r")(?![\w])")
+# Avoid retrying the same path prefix at each punctuation character. The
+# previous start subsumes this one unless it was blocked by '.' or a word
+# character (or by a word followed by '-' for the name branch).
+_STORE_PREFIX = r"(?:(?<![@~$%{}-])|(?<=[.\w][@~$%{}-])|(?<=\w-[@~$%{}-]))[\w@~$%{}-]*"
+
+
+def _store_pattern(names: str) -> str:
+    return (
+        rf"(?<![.\w])(?<!\w-)(?:{_STORE_PREFIX}[\\/])?(?:{names})(?![\w-]|\.[A-Za-z])"
+        rf"|(?<![.\w]){_STORE_PREFIX}(?:[\\/][\w.-]+)*\.(?:{_STORE_SUFFIX_ALT})(?![\w])")
+
+
+SECRET_STORE_RE = re.compile(_store_pattern(_STORE_NAME_ALT))
 # Non-dotenv secret stores used after quote/shell-aware dotenv checks so a
 # reconstructed exact template (e.g. `cat .env''.example`) is not re-flagged
 # on its raw `.env` prefix.
-_NON_DOTENV_SECRET_STORE_RE = re.compile(
-    r"(?<![.\w])(?<!\w-)(?:[\w@~$%{}-]*[\\/])?(?:" + _NON_DOTENV_STORE_NAME_ALT + r")"
-    r"(?![\w-]|\.[A-Za-z])"
-    r"|(?<![.\w])[\w@~$%{}-]*(?:[\\/][\w.-]+)*\.(?:"
-    + _STORE_SUFFIX_ALT + r")(?![\w])")
+_NON_DOTENV_SECRET_STORE_RE = re.compile(_store_pattern(_NON_DOTENV_STORE_NAME_ALT))
+_STORE_MARKER_RE = re.compile(rf"(?:{_NON_DOTENV_STORE_NAME_ALT})|\.(?:{_STORE_SUFFIX_ALT})")
 
 
 # A variable *name* that marks its value as secret-bearing. Classification
@@ -1662,7 +1670,7 @@ _SECRET_NAME_METADATA = frozenset({"COUNT", "LENGTH", "ENABLED"})
 
 def _secret_bearing_name(name: str, *, explicit_environment: bool = False) -> bool:
     # Preserve acronym/camelCase components: ApiKey, APIKey, accessToken.
-    separated = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    separated = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", name)
     separated = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", separated)
     components = [part.upper() for part in separated.split("_") if part]
     # A lone lower/title-case `key` is also a common dictionary/schema key
@@ -2612,10 +2620,13 @@ def _secret_source_reference(text: str, *, bash=False, include_store_paths=True)
         dotenv_hit = _bash_dotenv_source(text) if bash else _text_dotenv_source(text)
         if dotenv_hit is not None:
             return dotenv_hit
-        match = _NON_DOTENV_SECRET_STORE_RE.search(text)
-        if match:
-            return match.group(0), match.start(), match.end(), \
-                _SECRET_STORE_REFERENCE_REASON
+        # Skip path parsing entirely when there is no possible store name or
+        # suffix, including long runs of mixed punctuation and path segments.
+        if _STORE_MARKER_RE.search(text):
+            match = _NON_DOTENV_SECRET_STORE_RE.search(text)
+            if match:
+                return match.group(0), match.start(), match.end(), \
+                    _SECRET_STORE_REFERENCE_REASON
     for match in SECRET_NAME_RE.finditer(text):
         name = next(g for g in match.groups() if g)
         explicit_environment = match.group(1) is not None or match.group(4) is not None

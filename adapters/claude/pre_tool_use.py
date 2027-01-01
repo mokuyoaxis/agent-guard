@@ -23,6 +23,7 @@ Install - project .claude/settings.json:
         "hooks": [
           {
             "type": "command",
+            "onFailure": "block",
             "command": "/bin/sh /path/to/agent-guard/adapters/claude/hook_bridge.sh /absolute/path/to/python3"
           }
         ]
@@ -117,10 +118,11 @@ def main(ask_is_block: bool = False, strict_payload: bool = True) -> int:
         sys.stderr.write("[agent-guard] malformed hook payload (fail-closed)\n")
         return 2
 
-    raw = sys.stdin.read()
     try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
+        # A text stdin with surrogateescape can otherwise hide invalid bytes
+        # inside a syntactically valid JSON string.
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
         if strict_payload:
             return malformed_payload()
         return 0
@@ -192,7 +194,9 @@ def main(ask_is_block: bool = False, strict_payload: bool = True) -> int:
     # dialect becomes BLOCK_DIALECT_UNKNOWN instead of a silent posix
     # fallback. The payload selector travels on argv; the environment
     # variable is inherited by the child as-is.
-    argv = [sys.executable, CHECK, "--enforce", "--json"]
+    # Isolate check.py from PYTHON* env vars and site-packages while keeping
+    # its script directory on sys.path for the local `_bootstrap` import.
+    argv = [sys.executable, "-E", "-s", "-S", "-B", CHECK, "--enforce", "--json"]
     if dialect_raw is not None:
         argv += ["--dialect", dialect_raw]
     elif resolution.ok:

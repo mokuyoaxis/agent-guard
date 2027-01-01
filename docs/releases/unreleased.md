@@ -2,7 +2,17 @@
 
 <a id="current-unreleased-scope"></a>
 
-No unreleased changes are listed after [0.4.0](release-notes-0.4.0.md).
+## [0.4.1](release-notes-0.4.1.md) — Pending independent publication / 待独立审批发布
+
+- Trace the settings behind a disabled Claude Code hook and reject incomplete
+  Bash adapter responses. Diagnose the supplied snapshot separately from a live session.
+- Enable startup integrity checks, SSH evidence delivery and MCP configuration
+  review individually. Existing installations keep their settings.
+- The exact 0.4.1 tag builds a candidate. Publication requires independent
+  approval and checks of existing GitHub and npm artifacts before retrying.
+
+本版新增 Claude 多层配置诊断和 Bash 响应完整性检查。启动校验、SSH 外送与 MCP 配置
+审查均为可选项。0.4.1 标签只构建候选，正式发布前须独立审批，重试前核对两端产物。
 
 ## Published maintenance history
 

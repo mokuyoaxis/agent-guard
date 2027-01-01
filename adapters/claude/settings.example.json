@@ -6,6 +6,7 @@
         "hooks": [
           {
             "type": "command",
+            "onFailure": "block",
             "command": "/bin/sh /absolute/path/to/agent-guard/adapters/claude/hook_bridge.sh /absolute/path/to/python3",
             "timeout": 120
           }

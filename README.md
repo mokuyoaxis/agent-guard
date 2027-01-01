@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm stable"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.4.0.md"><img src="https://img.shields.io/badge/notes-0.4.0-5B6B7A" alt="0.4.0 notes"></a>
+  <a href="docs/releases/release-notes-0.4.1.md"><img src="https://img.shields.io/badge/notes-0.4.1-5B6B7A" alt="0.4.1 notes"></a>
 </p>
 
 <p align="center">
@@ -50,10 +50,11 @@ Core and adapters form shared infrastructure across all three modules. After an 
 
 Core requires **Python 3.9+** and **Git** (examples assume a POSIX shell). The optional local MCP server requires **Python 3.10+** and its separately installed [pinned MCP SDK](docs/guides/mcp.md).
 
-Check that npm lists **`0.4.0`**, then install it into a stable, user-owned prefix:
+**Installing [0.4.1](docs/releases/release-notes-0.4.1.md)** requires a separate publication check. If npm has not listed this version yet, use a reviewed checkout or a verified local tarball. Otherwise, install it into a fixed, user-owned directory.
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.0
+npm view @mokuyoaxis/agent-guard@0.4.1 version &&
+  npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.1
 ```
 
 Your package root is `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard` (keep the `@mokuyoaxis/` scope). You can also run directly from a Git checkout:
@@ -63,7 +64,7 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-Verify exact publication details on [GitHub Releases (`0.4.0`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0) or [npm (`0.4.0`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.4.0). See [Getting started](docs/guides/getting-started.md) for offline tarball installation and upgrade details.
+Check the tag and assets on [GitHub Releases](https://github.com/mokuyoaxis/agent-guard/releases). See [Getting started](docs/guides/getting-started.md) for offline installation and upgrades.
 
 ### Runtime & dependency support
 
@@ -76,11 +77,12 @@ Verify exact publication details on [GitHub Releases (`0.4.0`)](https://github.c
 | **DSH plugin & Controlled DSH** | Node `24.22.3` for DSH `0.2.2-rc.5` / `0.3.0-alpha.1` (Node `22` for legacy `0.1.5-rc.1` / `0.2.0-rc.2` read & Lab capture) | Default deletion admits 5 exact DSH versions; [`agent-guard-dsh`](docs/guides/controlled-dsh.md) (`0.4.0`) requires Ubuntu 24.04 x86_64, Node `24.22.3`, Python `3.11`–`3.12`, and locked DSH `0.3.0-alpha.1` |
 
 <details>
-<summary>Release history & alternate channels (0.2.4 – 0.4.0)</summary>
+<summary>Release history & alternate channels (0.2.4 – 0.4.1)</summary>
 
 | Release | Key additions |
 |---|---|
-| **[0.4.0-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1)** | Opt-in `hotfix` channel on `0.4.0` (GitHub Pre-release / npm `@hotfix`; keeps `latest` on `0.4.0`): verifies Kimi Stop cursor tail digest & record boundaries across remounts (with one-time pause and `--resync-cursor`), accepts `os.PathLike` workspace roots in Exfil path classification, and adds first-use preflight, MCP missing-pip fallback, and Kimi `2.9.1` `-p` Stop limits |
+| **[0.4.1](docs/releases/release-notes-0.4.1.md)** | Claude settings diagnostics and Bash response validation, with optional startup checks, SSH delivery and MCP configuration review. |
+| **[0.4.0-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1)** | Opt-in `hotfix` channel on `0.4.0` (GitHub Pre-release / npm `@hotfix`; separate from `latest`): verifies Kimi Stop cursor tail digest & record boundaries across remounts (with one-time pause and `--resync-cursor`), accepts `os.PathLike` workspace roots in Exfil path classification, and adds first-use preflight, MCP missing-pip fallback, and Kimi `2.9.1` `-p` Stop limits |
 | **[0.4.0](docs/releases/release-notes-0.4.0.md)** | Adds opt-in foreground Bash result screening for controlled DSH, with a five-session Guard-lab report on diagnostics, redaction and raw logs. |
 | **[0.3.8](docs/releases/release-notes-0.3.8.md)** | Expands the default DSH deletion adapter to five exact versions by adding `0.2.2-rc.5` and `0.3.0-alpha.1` (Node `24.22.3` Ubuntu native CI covering default deletion, opt-in `exfilBashGuard`, and persisted root-session replay; optional `readResultGuard` and formal Lab live capture stay on `0.1.5-rc.1` / `0.2.0-rc.2`); adds the standalone Linux Guard-lab `selective-restore` example (17-vector calibration, independent scorer, installed-package CI); pins DSH Lab pair schema v2 to explicit host/format/parser versions, fixes same-step retry replay ordering, and adds experimental offline parser 4 (`MISSING_BASH_JOB_EVIDENCE`); distinguishes hyphenated identifiers (`persist-credentials`) from standalone secret-store names; clarifies recovery conflict handoff and Kimi Code MCP setup |
 | **[0.3.7](docs/releases/release-notes-0.3.7.md)** | Aligns Claude Code, Kimi Code, and DSH prefilters for POSIX LF continuations, mixed quotes, and command-head braces. Delete-guard preserves whitespace in literal shell targets, supports ANSI-C byte escapes for UTF-8 file names, rejects locale-dependent Unicode escapes, and detects more valid Python/Perl/Node inline deletion forms. Cleanup selection, MCP deletion, and MCP selective restore reject targets ending in whitespace. Exfil-guard recognizes whole-environment reads by wrapper and argument role, aligns DSH Bash screening, distinguishes heredoc data from executed stdin, preserves exact dotenv template exemptions after quote reconstruction, and accumulates contiguous body lines to redact recognized truncated PEM blocks and partial closing markers |
@@ -194,7 +196,7 @@ Each row below states the exact **tested host versions**, **Agent Guard checkpoi
 | **Codex** | `0.165.0` · `0.177.3` · `0.179.0` · `0.180.0` | `0.165.0` (`0.3.0`): live-model fresh-approved 71-root batch, real cache task, and opt-in native-form confirmation with independent restore. `0.177.3` (ARM64 PRoot), `0.179.0` (Ubuntu 24.04 & ARM64 PRoot), and `0.180.0` (isolated npm prefix on ARM64 PRoot) on `0.4.0` / `main`: scripted `app-server` client discovered all 15 default tools and passed an 8-call synthetic quarantine/restore cycle (no model calls) | No Codex native shell/editor hook adapter in this repo yet (even though Codex `0.179.0` / `0.180.0` enable `hooks` as `stable`); `0.177.3`–`0.180.0` checks did not re-test live models or interactive approval UI; terminal approval remains default | [MCP setup](docs/guides/mcp.md#codex) · [0.3.0 report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
 | **Kimi Code** | `0.42.0` · `2.1.1` · `2.3.0` · `2.9.1` | `2.3.0` (`0.3.0`): standard and fresh-approved 71-root MCP maintenance. `2.9.1` (`0.3.7`): headless project `.kimi-code/mcp.json` with `"deferred": true` loaded allowlisted tools (requires workspace trust) | `0.42.0` / `2.1.1` / `2.3.0`: verified `PreToolUse` (`^Bash$`, `ASK` hard-denied) + `2.3.0` root-Bash block → MCP plan → terminal approval → execution & restore. `2.9.1` (`main` / `0.4.0-hotfix.1`): zero-model `PreToolUse` loopback passed 6/6 (`ALLOW`, brace `BLOCK`, `ASK` hard-deny, relocate + byte/mode restore, opt-in `AGENT_GUARD_EXFIL_BASH=1`, missing-Python fail-closed), and persistent `kimi acp` loopback passed Stop tail-digest continuity/pause/`--resync-cursor` (one-shot `kimi -p` terminates slow Stop hooks via ~500 ms `SIGTERM` and skips follow-up turns). `main` adds `2.9.1` to `adapters/kimi-code/compatibility.json` (`doctor --check-drift` reports `CURRENT`; published `0.4.0` / `0.4.0-hotfix.1` profiles still pin up to `2.3.0`). Missing/timed-out hooks stay fail-open | [Setup & Stop](adapters/kimi-code/README.md) · [MCP setup](docs/guides/mcp.md#kimi-code) · [0.3.0 report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
 | **DSH** | `0.1.5-rc.1` · `0.2.0-rc.2` · `0.2.1-alpha.4` · `0.2.2-rc.5` · `0.3.0-alpha.1` | `0.2.0-rc.2` (`0.3.0`): passed repaired original-root startup and fresh-approved 71-root MCP execution | `0.2.2-rc.5` & `0.3.0-alpha.1` (`0.3.8+`, Ubuntu / Node `24.22.3` CI): native Delete-guard + opt-in `exfilBashGuard` + persisted root-session replay. `0.3.0-alpha.1` (`0.4.0`): [`agent-guard-dsh`](docs/guides/controlled-dsh.md) foreground Bash result screening (5 scripted loopback sessions, 30/30 calls; raw host logs retain withheld markers). Upstream `0.3.0-rc.4+` is not yet admitted (requires Ubuntu / Node `24.22.3` native sandbox checks). Optional read guard & formal Lab capture stay on `0.1.5-rc.1` / `0.2.0-rc.2` (Node `22`); PRoot lacks a usable sandbox; Linux `< 6.10` without `bwrap` reports partial Landlock enforcement | [Controlled DSH](docs/guides/controlled-dsh.md) · [Compatibility](docs/design/dsh-compatibility.md) · [Plugin setup](adapters/dsh/README.md) · [0.4.0 report](docs/reports/dsh-bash-results-2026-12.md) |
-| **Claude Code** | `2.1.270` · `2.1.273` · `2.1.311` *(local `2.1.332` detected only)* | `2.1.311` (`0.3.0` 10-tool checkpoint): connected and discovered 10 MCP tools; live model maintenance remains deferred | Scripted `PreToolUse` (`Bash`) hook evidence is from `2.1.270` / `2.1.273` (shipped `doctor` profile). Local `2.1.332` was version-detected only (`doctor --check-drift` reports `STALE`; no runtime experiment run); `2.1.311+` / `2.1.332` native hooks and live model runs remain unverified. `doctor workspace` (`0.3.4+`) checks `.claude/settings.local.json` exposure read-only | [Setup](adapters/claude/README.md) · [MCP setup](docs/guides/mcp.md#claude-code) · [0.3.0 report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
+| **Claude Code** | `2.1.270` · `2.1.273` · `2.1.311` · `2.1.332` · `2.1.353` · `2.1.354` | `2.1.311` (`0.3.0` 10-tool checkpoint): connected and discovered 10 MCP tools; live model maintenance remains deferred | The shipped Bash profile covers `2.1.270` / `2.1.273`. On the last three versions, `0.4.1` loopback tests covered 13 settings cases each, Bash failure handling and simulated Write/Edit approval. Human UI, managed policy and live models remain unverified. `doctor workspace` checks `.claude/settings.local.json` exposure | [Setup](adapters/claude/README.md) · [MCP setup](docs/guides/mcp.md#claude-code) · [0.3.0 report](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
 | **Cursor CLI** | `2026.11.22-e9042b2` · `2026.12.10-878bda3` | `2026.11.22-e9042b2` (`0.3.3`): passed project stdio MCP selective restore and occupied-origin conflict handling. `2026.12.10-878bda3` (`main`): isolated `mcp enable`/`list` (`ready`) and 15-tool `mcp list-tools` discovery confirmed without model calls (enumeration does not prove tool invocation) | No native shell/editor hook adapter verified; cooperative MCP/Skill path only | [Project MCP setup](docs/guides/mcp.md#cursor) |
 | **Other hosts** | — | Skill / CLI / MCP cooperative usage | Use the [adaptation guide](adapters/INTEGRATION.md) for local setup; verify actual blocking before claiming native interception | [Adaptation guide](adapters/INTEGRATION.md) |
 
@@ -210,7 +212,7 @@ For ongoing configuration health, `doctor.py workspace` checks local deletion an
 | [Threat model](docs/design/threat-model.md) | Trust assumptions, attack vectors, and security-boundary upgrade paths |
 | [Compatibility](docs/design/compatibility.md) | Adapter contracts, interface guarantees, and release rules |
 | [Blue-team research](docs/research/README.md) | Defensive methods, sanitized studies, and calibration baseline |
-| [0.4.0 release notes](docs/releases/release-notes-0.4.0.md) · [0.3.8 release notes](docs/releases/release-notes-0.3.8.md) · [0.3.7 notes](docs/releases/release-notes-0.3.7.md) | Release summaries, upgrade impacts, and verification scope |
+| [0.4.1 release notes](docs/releases/release-notes-0.4.1.md) · [0.4.0 release notes](docs/releases/release-notes-0.4.0.md) · [0.3.8 release notes](docs/releases/release-notes-0.3.8.md) · [0.3.7 notes](docs/releases/release-notes-0.3.7.md) | Release summaries, upgrade impacts, and verification scope |
 
 ## Contributing
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 import math
 from pathlib import Path
@@ -80,6 +81,28 @@ class Sources:
     def github(self, endpoint):
         return decode_json(self.gh(endpoint), "github")
 
+    def find_release(self, version):
+        # A failed lookup (including HTTP 404) cannot authorize creation.
+        found = None
+        page = 1
+        while True:
+            raw = self.gh(f"releases?per_page=100&page={page}")
+            try:
+                rows = json.loads(raw)
+            except (ValueError, UnicodeError) as error:
+                raise Observation("READ_ERROR", "INVALID_JSON", "github") from error
+            if not isinstance(rows, list) or len(rows) > 100:
+                raise Observation("READ_ERROR", "INVALID_RELEASE_LIST", "github")
+            for item in rows:
+                if not isinstance(item, dict) or not isinstance(item.get("tag_name"), str):
+                    raise Observation("READ_ERROR", "INVALID_RELEASE_LIST", "github")
+                if item["tag_name"] == version:
+                    check(found is None, "DUPLICATE_GITHUB_RELEASE", "github")
+                    found = item
+            if len(rows) < 100:
+                return found
+            page += 1
+
     def asset(self, asset_id):
         return self.gh(f"releases/assets/{asset_id}", binary=True)
 
@@ -104,7 +127,7 @@ def expected_release(tarball, notes, repository, version, commit):
     if re.fullmatch(r"[a-f0-9]{40}", commit) is None:
         raise ValueError("commit must be the full Git commit SHA")
     payload = tarball.read_bytes()
-    with tarfile.open(tarball, "r:gz") as archive:
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
         member = archive.extractfile("package/package.json")
         if member is None:
             raise ValueError("archive package manifest is not a file")
@@ -127,7 +150,7 @@ def check(condition, code, source):
         raise Observation("MISMATCH", code, source)
 
 
-def verify_once(expected, sources, directory, checks):
+def verify_npm(expected, sources, directory, checks, *, predecessor=None):
     package, version = expected["package"], expected["version"]
     registry = sources.registry(package)
     (directory / "npm-metadata.json").write_text(json.dumps(registry, indent=2) + "\n")
@@ -135,6 +158,10 @@ def verify_once(expected, sources, directory, checks):
     if not isinstance(versions, dict) or not isinstance(tags, dict):
         raise Observation("READ_ERROR", "INVALID_REGISTRY_METADATA", "npm")
     if version not in versions:
+        if predecessor is not None:
+            check(registry.get("name") == package and tags.get(expected["npm_tag"]) == predecessor
+                  and predecessor in versions, "NPM_UNEXPECTED_PREDECESSOR", "npm")
+            return False
         raise Observation("NOT_READY", "NPM_VERSION_NOT_VISIBLE", "npm")
     published = versions[version]
     check(isinstance(published, dict) and published.get("name") == package
@@ -152,8 +179,11 @@ def verify_once(expected, sources, directory, checks):
     (directory / expected["filename"]).write_bytes(npm_bytes)
     check(npm_bytes == expected["payload"], "NPM_ARTIFACT_BYTES", "npm_tarball")
     checks["npm_artifact"] = "PASS"
+    return True
 
-    release = sources.github("releases/tags/" + version)
+
+def verify_release_info(expected, release, directory, checks):
+    version = expected["version"]
     (directory / "github-release.json").write_text(json.dumps(release, indent=2) + "\n")
     check(release.get("tag_name") == version, "GITHUB_RELEASE_TAG", "github")
     if release.get("draft") is True:
@@ -164,6 +194,10 @@ def verify_once(expected, sources, directory, checks):
           "GITHUB_RELEASE_NOTES", "github")
     checks["github_release"] = "PASS"
     checks["release_notes"] = "PASS"
+
+
+def verify_tag(expected, sources, checks):
+    version = expected["version"]
     ref = sources.github("git/ref/tags/" + version)
     obj = ref.get("object")
     if not isinstance(obj, dict):
@@ -178,16 +212,26 @@ def verify_once(expected, sources, directory, checks):
           "GITHUB_TAG_COMMIT", "github")
     checks["tag_commit"] = "PASS"
 
+
+def verify_assets(expected, sources, release, directory, checks, *, partial=False):
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise Observation("READ_ERROR", "INVALID_GITHUB_ASSETS", "github")
-    assets = {a["name"]: a for a in assets if isinstance(a, dict) and "name" in a}
+    by_name = {}
+    for asset in assets:
+        if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
+            raise Observation("READ_ERROR", "INVALID_GITHUB_ASSET", "github")
+        check(asset["name"] not in by_name, "DUPLICATE_GITHUB_ASSET", "github")
+        by_name[asset["name"]] = asset
     filename = expected["filename"]
-    if filename not in assets or filename + ".sha256" not in assets:
+    missing = [name for name in (filename, filename + ".sha256") if name not in by_name]
+    if missing and not partial:
         raise Observation("NOT_READY", "GITHUB_ASSETS_NOT_VISIBLE", "github")
     for name, content in ((filename, expected["payload"]),
                           (filename + ".sha256", None)):
-        asset = assets[name]
+        if name in missing:
+            continue
+        asset = by_name[name]
         if type(asset.get("id")) is not int:
             raise Observation("READ_ERROR", "INVALID_GITHUB_ASSET_ID", "github")
         body = sources.asset(asset["id"])
@@ -200,7 +244,34 @@ def verify_once(expected, sources, directory, checks):
         else:
             check(body.decode("utf-8", errors="replace").split() == [expected["sha256"], filename],
                   "GITHUB_CHECKSUM_FILE", "github_asset")
-    checks["github_artifacts"] = "PASS"
+    if not missing:
+        checks["github_artifacts"] = "PASS"
+    return missing
+
+
+def verify_once(expected, sources, directory, checks):
+    verify_npm(expected, sources, directory, checks)
+    release = sources.github("releases/tags/" + expected["version"])
+    verify_release_info(expected, release, directory, checks)
+    verify_tag(expected, sources, checks)
+    verify_assets(expected, sources, release, directory, checks)
+
+
+def pending_actions(expected, sources, directory, *, predecessor):
+    """Check both platforms and identify gaps. Only the first is actionable."""
+    checks = {}
+    verify_tag(expected, sources, checks)
+    published = verify_npm(expected, sources, directory, checks, predecessor=predecessor)
+    release = sources.find_release(expected["version"])
+    if release is None:
+        pending = ["create", "upload", "checksum"]
+    else:
+        verify_release_info(expected, release, directory, checks)
+        missing = verify_assets(expected, sources, release, directory, checks, partial=True)
+        pending = ["upload" if name == expected["filename"] else "checksum" for name in missing]
+    if not published:
+        pending.append("publish")
+    return pending
 
 
 def summary(report):

@@ -10,10 +10,31 @@ Review the public diff, package scope and release notes. Choose the exact
 version and obtain the operator's release authorization. The package version
 and tag must agree. Check development CI for the exact source commit.
 
-Manual dispatch of the Release workflow only validates the existing npm
-credential and package identity. It does not publish. An authorized project
-tag starts the release job: stable tags use npm latest; release candidates
-use rc and hotfix tags use hotfix. RC and hotfix use GitHub prereleases.
+### The 0.4.1 tag / 0.4.1 标签
+
+The exact `0.4.1` tag only builds a candidate. Manual dispatch on that tag
+skips the credential check. After the SDK gate and tests, the build uploads
+one package, rendered notes, the source commit ID and checksums as a workflow
+artifact. A successful build does not create a GitHub Release or publish to npm.
+
+An independent operator must verify the source run and commit, review both
+baselines and approve the release and sensitive changes separately. The
+checkout contains the deployment contract in `.github/RELEASE_REVIEW.md`.
+Before retrying, compare the tag, notes, attachments and npm package with
+the approved bytes. Stop on conflicts or read errors. After each missing
+item is supplied, read both services again before proceeding.
+
+精确标签 `0.4.1` 只构建候选，产物包括包、渲染后的说明、提交标识和校验清单。
+构建成功不会自动发布。维护者须独立核实来源和两份基线，分别审批普通发布和
+敏感变更。重试时只补已确认的缺项，每次操作后重新核对两端。查询失败或内容
+冲突时停止，保留原批准包与检查记录。
+
+### Other tags / 其他标签
+
+For other refs, manual dispatch checks the existing npm token and package
+identity without publishing. An authorized project tag starts the release
+job. Stable tags use npm latest, release candidates use rc and hotfix tags
+use hotfix. RC and hotfix use GitHub prereleases.
 
 The job renders the version's source notes into a separate temporary file.
 Local Markdown link destinations become fixed-tag GitHub URLs; targets must

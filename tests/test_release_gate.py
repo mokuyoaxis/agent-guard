@@ -18,7 +18,7 @@ def step_block(workflow, name):
 
 def gate_script(workflow):
     block = step_block(workflow, "Require MCP protocol coverage")
-    command = textwrap.dedent(block.split("        run: |\n", 1)[1]).strip().splitlines()
+    command = textwrap.dedent(block.split("        run: &mcp_coverage |\n", 1)[1]).strip().splitlines()
     if command[0] != "python - <<'PY'" or command[-1] != "PY":
         raise AssertionError("release SDK preflight is not the expected Python command")
     return "\n".join(command[1:-1]) + "\n"
@@ -114,6 +114,24 @@ class ReleaseGateTests(unittest.TestCase):
             self.assertNotIn("continue-on-error:", block)
             self.assertNotIn("        if:", block)
         self.assertEqual(step_block(self.workflow, "Run release tests").strip(), "run: npm test")
+
+    def test_exact_041_tag_can_only_build_a_read_only_candidate(self):
+        legacy, candidate = self.workflow.split("\n  candidate-041:\n")
+        self.assertIn("if: github.event_name == 'push' && github.ref != 'refs/tags/0.4.1'\n", legacy)
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/tags/0.4.1'\n", legacy)
+        self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/tags/0.4.1'\n", candidate)
+        self.assertIn("permissions:\n      contents: read\n    steps:", candidate)
+        self.assertIn("persist-credentials: false", candidate)
+        for forbidden in ("secrets.", "github.token", "id-token:", "npm publish", "gh release", "continue-on-error"):
+            self.assertNotIn(forbidden, candidate)
+        required = ("p.version !== \"0.4.1\"", "pip install -r adapters/mcp/requirements.txt",
+                    "run: *mcp_coverage", "run: npm test", "git rev-parse HEAD", "release_notes.py",
+                    "npm pack --ignore-scripts", "sha256sum", "actions/upload-artifact@", "if-no-files-found: error")
+        offsets = [candidate.index(item) for item in required]
+        self.assertEqual(offsets, sorted(offsets))
+        render = next(line for line in candidate.splitlines() if "release_notes.py" in line)
+        self.assertEqual(shlex.split(render), ["python", ".github/scripts/release_notes.py", "--repository",
+                                              "$GITHUB_REPOSITORY", "--version", "0.4.1", "--output", "$out/notes.md"])
 
     def test_valid_pinned_sdk_and_enabled_protocol_suite_pass(self):
         result = self.run_gate("valid")

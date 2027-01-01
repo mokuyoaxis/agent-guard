@@ -154,7 +154,7 @@ only the host-facing version command and the narrow contract already covered
 by that adapter. Core policy remains shared and is not copied into profiles.
 
 The Kimi profile lists exact versions `0.42.0`, `2.1.1`, `2.3.0`, and (on
-`main` post-`0.4.0-hotfix.1`) `2.9.1`. The
+Agent Guard `0.4.1`) `2.9.1`. The
 [2.3.0 prompt/ACP root-Bash evidence](../reports/test-report-kimi-code-block.md#kimi-230-acceptance)
 and the 6-case `2.9.1` zero-model `PreToolUse` loopback checks
 ([capability matrix](harness-capabilities.md#current-coverage)) do not extend

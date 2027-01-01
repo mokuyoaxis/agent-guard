@@ -10,6 +10,8 @@ The launcher ships with Agent Guard 0.4.0.
 
 ## Install the launcher and host
 
+Use these commands once npm lists 0.4.1. The original DSH verification covers 0.4.0.
+
 Use Ubuntu 24.04 x86_64, the official Node 24.22.3 Linux x64 build, npm
 and Python 3.11 or 3.12. Use a trusted absolute PATH. The separate DSH
 0.3.0-alpha.1 installation needs its locked dependencies. A version number
@@ -21,8 +23,9 @@ its printed path for later shells.
 ```bash
 (
   set -eu
+  npm view --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.1 version
   base=$(mktemp -d "$HOME/controlled-dsh.XXXXXXXX")
-  npm install --prefix "$base/guard" --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.0
+  npm install --prefix "$base/guard" --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.1
   mkdir "$base/host"
   cp "$base/guard/node_modules/@mokuyoaxis/agent-guard/adapters/dsh/controlled/host-package-lock.json" "$base/host/package-lock.json"
   printf '%s\n' '{"dependencies":{"@deepseek-ai/dsh":"0.3.0-alpha.1"}}' > "$base/host/package.json"

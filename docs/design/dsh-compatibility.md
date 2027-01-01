@@ -56,8 +56,9 @@ it accepts the historical `dsh-tool-fs` entry and the npm build. The
 describes the original check. The npm build was tested separately with
 Node 22, the native local filesystem and synthetic model responses.
 
-Run the [probe](../../tests/probes/dsh_read_redaction.mjs) from a checkout
-with `DSH_PACKAGE_ROOT` pointing to the CLI package containing its SDK modules.
+The probe is available in the source checkout under `tests/probes/`.
+Run it from the repository root with `DSH_PACKAGE_ROOT` pointing to the CLI
+package containing its SDK modules.
 
 ```bash
 node tests/probes/dsh_read_redaction.mjs "$DSH_PACKAGE_ROOT"

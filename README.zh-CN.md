@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/@mokuyoaxis/agent-guard"><img src="https://img.shields.io/npm/v/%40mokuyoaxis%2Fagent-guard.svg" alt="npm 稳定版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mokuyoaxis/agent-guard" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.9+"></a>
-  <a href="docs/releases/release-notes-0.4.0.md"><img src="https://img.shields.io/badge/notes-0.4.0-5B6B7A" alt="0.4.0 说明"></a>
+  <a href="docs/releases/release-notes-0.4.1.md"><img src="https://img.shields.io/badge/notes-0.4.1-5B6B7A" alt="0.4.1 说明"></a>
 </p>
 
 <p align="center">
@@ -49,10 +49,11 @@ Core 与适配器构成上述模块的共享底座。若事故已经发生，可
 
 Core 需要 **Python 3.9+** 与 **Git**（示例默认使用 POSIX Shell）。可选本地 MCP 适配器需要 **Python 3.10+** 及单独安装的[固定版本 MCP SDK](docs/guides/mcp.md)。
 
-确认 npm 上已有 **`0.4.0`** 后，将它安装到长期保留的用户目录：
+**安装 [0.4.1](docs/releases/release-notes-0.4.1.md) 前请先确认发布状态。** 若 npm 尚未列出该版本，可使用已审查的源码副本或已核对摘要的本地包。确认版本可用后，将它安装到自己长期保留的固定目录。
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.0
+npm view @mokuyoaxis/agent-guard@0.4.1 version &&
+  npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.1
 ```
 
 安装后的包根目录为 `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard`（请保留 `@mokuyoaxis/` 作用域）。也可以直接使用源码仓库：
@@ -62,7 +63,7 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-具体发行资产可在 [GitHub Release (`0.4.0`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0) 与 [npm (`0.4.0`)](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.4.0) 查看。离线 tarball 安装与版本升级说明见[入门指南](docs/guides/getting-started.md)。
+在 [GitHub Releases](https://github.com/mokuyoaxis/agent-guard/releases) 核对版本与附件。离线安装和升级步骤见[入门指南](docs/guides/getting-started.md)。
 
 ### 运行环境与依赖支持
 
@@ -75,11 +76,12 @@ cd agent-guard
 | **DSH 插件与受控 DSH** | DSH `0.2.2-rc.5`／`0.3.0-alpha.1` 需 Node `24.22.3`（旧版 `0.1.5-rc.1`／`0.2.0-rc.2` 读取原型与 Lab 采集需 Node `22`） | 默认删除插件准入 5 个精确 DSH 版本；[`agent-guard-dsh`](docs/guides/controlled-dsh.zh-CN.md)（`0.4.0`）限定 Ubuntu 24.04 x86_64、Node `24.22.3`、Python `3.11`–`3.12` 与锁定依赖的 DSH `0.3.0-alpha.1` |
 
 <details>
-<summary>版本演进与可选通道（0.2.4 – 0.4.0）</summary>
+<summary>版本演进与可选通道（0.2.4 – 0.4.1）</summary>
 
 | 版本 | 核心变更 |
 |---|---|
-| **[0.4.0-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1)** | 基于 `0.4.0` 的独立 `hotfix` 通道热修（GitHub Pre-release／npm `@hotfix`，不覆盖 `latest` `0.4.0`）：为 Kimi Stop 游标新增 4,096 B 尾段摘要与完整记录边界校验（支持一次性暂停与 `--resync-cursor`）、Exfil 路径分类兼容 `os.PathLike` 工作区，并补齐首次接入前置提示、MCP 双缺失分流与 Kimi `2.9.1` `-p` Stop 边界说明 |
+| **[0.4.1](docs/releases/release-notes-0.4.1.md)** | Claude 多层配置诊断、Bash 响应完整性校验，可选启动检查、SSH 外送与 MCP 配置审查。 |
+| **[0.4.0-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1)** | 基于 `0.4.0` 的独立 `hotfix` 通道热修（GitHub Pre-release／npm `@hotfix`，独立于 `latest`）：为 Kimi Stop 游标新增 4,096 B 尾段摘要与完整记录边界校验（支持一次性暂停与 `--resync-cursor`）、Exfil 路径分类兼容 `os.PathLike` 工作区，并补齐首次接入前置提示、MCP 双缺失分流与 Kimi `2.9.1` `-p` Stop 边界说明 |
 | **[0.4.0](docs/releases/release-notes-0.4.0.md)** | 新增可选的 DSH 前台 Bash 结果保护，保留可披露的失败诊断和已确认的退出码。附 Guard-lab 五轮合成复验与日志残留记录。 |
 | **[0.3.8](docs/releases/release-notes-0.3.8.md)** | 将 DSH 默认删除适配器扩展至五个精确版本（新增 `0.2.2-rc.5` 与 `0.3.0-alpha.1`，Ubuntu 24.04／Node `24.22.3` 原包 CI 覆盖默认删除、opt-in `exfilBashGuard` 与持久化根会话回放；可选 `readResultGuard` 与正式 Lab 实采维持 `0.1.5-rc.1`／`0.2.0-rc.2`）；新增 Linux 独立 Guard-lab `selective-restore` 演练（17 项校准、独立判分器、安装包 CI）；DSH Lab 配对清单 2 显式锁定宿主／格式／解析器版本，修复同 step 重试回放顺序并补充离线实验 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符（如 `persist-credentials`）与独立密钥库名称；完善恢复冲突交接与 Kimi Code MCP 说明 |
 | **[0.3.7](docs/releases/release-notes-0.3.7.md)** | 对齐 Claude Code／Kimi Code／DSH 对 POSIX LF 续行、混合引号与命令头花括号的预筛。Delete-guard 保留 Shell 字面路径首尾空白，通过受支持的 ANSI-C 字节转义解析 UTF-8 文件名，拒绝依赖 locale 的 Unicode 转义，并覆盖更多 Python／Perl／Node 合法内联删除形态。Cleanup 选择及 MCP 删除／按路径恢复拒绝尾部带空白的目标。Exfil-guard 按命令包装与参数角色识别整环境读取，对齐 DSH Bash 预筛，区分普通数据与执行型 heredoc，在引号还原后保留精确 dotenv 模板豁免，并累计连续正文以脱敏识别到的截断 PEM 及残缺尾标 |
@@ -192,7 +194,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 | **Codex** | `0.165.0` · `0.177.3` · `0.179.0` · `0.180.0` | `0.165.0`（`0.3.0`）：实模通过新批准 71 根批量、真实缓存任务与可选原生表单确认，隔离与恢复均独立核验。`0.177.3`（ARM64 PRoot）、`0.179.0`（Ubuntu 24.04 与 ARM64 PRoot）及 `0.180.0`（ARM64 PRoot 隔离 npm 前缀）于 `0.4.0`／`main`：脚本化 `app-server` 客户端发现全部 15 个默认工具并完成 8 次调用合成隔离与逐字节恢复（零模型调用） | 本仓库尚无 Codex 原生 Shell／编辑器 Hook 适配器（尽管 Codex `0.179.0`／`0.180.0` 已将 `hooks` 标记为 `stable`）；`0.177.3`–`0.180.0` 未重测实模与原生表单 UI；默认保持终端批准 | [MCP 配置](docs/guides/mcp.md#codex) · [0.3.0 报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
 | **Kimi Code** | `0.42.0` · `2.1.1` · `2.3.0` · `2.9.1` | `2.3.0`（`0.3.0`）：通过常规及新批准 71 根 MCP 维护闭环。`2.9.1`（`0.3.7`）：项目级 `.kimi-code/mcp.json` 开启 `"deferred": true` 后按需加载白名单工具（需先信任工作区） | `0.42.0`／`2.1.1`／`2.3.0`：已验证 `PreToolUse`（`^Bash$`，`ASK` 硬拒绝）及 `2.3.0` 根代理 Bash 拦截 → 计划保存 → 终端批准 → 执行与恢复。`2.9.1`（`main`／`0.4.0-hotfix.1`）：零模型 `PreToolUse` 回环 6/6 通过（无害放行、花括号阻断、`ASK` 硬拒绝、隔离与逐字节／权限恢复、可选 `AGENT_GUARD_EXFIL_BASH=1`、缺 Python 失败关闭），且持久 `kimi acp` 回环通过 Stop 尾段摘要续读／暂停／`--resync-cursor`（单轮 `kimi -p` 约 500 ms 向慢 Stop 钩子发 `SIGTERM` 且不发追加轮）。`main` 已将 `2.9.1` 纳入 `adapters/kimi-code/compatibility.json`（`doctor --check-drift` 返回 `CURRENT`；已发布的 `0.4.0`／`0.4.0-hotfix.1` 档案仍锁定至 `2.3.0`）；缺失或超时钩子维持宿主 fail-open | [接入与 Stop](adapters/kimi-code/README.md) · [MCP 配置](docs/guides/mcp.md#kimi-code) · [0.3.0 报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
 | **DSH** | `0.1.5-rc.1` · `0.2.0-rc.2` · `0.2.1-alpha.4` · `0.2.2-rc.5` · `0.3.0-alpha.1` | `0.2.0-rc.2`（`0.3.0`）：通过修复原会话根后的启动及新批准 71 根 MCP 执行 | `0.2.2-rc.5` 与 `0.3.0-alpha.1`（`0.3.8+`，Ubuntu／Node `24.22.3` CI）：原生 Delete-guard + 可选 `exfilBashGuard` + 持久化根会话回放。`0.3.0-alpha.1`（`0.4.0`）：[`agent-guard-dsh`](docs/guides/controlled-dsh.zh-CN.md) 前台 Bash 结果筛查（5 轮脚本回环，30/30 调用；宿主原始日志仍保留被扣留标记）。上游 `0.3.0-rc.4+` 尚未准入（需另行在 Ubuntu／Node `24.22.3` 原生沙箱验证）。可选读取脱敏与正式 Lab 实采维持 `0.1.5-rc.1`／`0.2.0-rc.2`（Node `22`）；PRoot 缺少可用沙箱；无 `bwrap` 且内核 `< 6.10` 的 Linux 会报部分 Landlock 生效 | [受控 DSH](docs/guides/controlled-dsh.zh-CN.md) · [兼容契约](docs/design/dsh-compatibility.md) · [插件接入](adapters/dsh/README.md) · [0.4.0 报告](docs/reports/dsh-bash-results-2026-12.md) |
-| **Claude Code** | `2.1.270` · `2.1.273` · `2.1.311` *（本机 `2.1.332` 仅做版本检测）* | `2.1.311`（`0.3.0` 10 工具检查点）：已连通并发现 10 个 MCP 工具；真实模型维护试次维持延期 | 原生 `PreToolUse`（`Bash`）脚本宿主证据保留在 `2.1.270`／`2.1.273`（随包 `doctor` 档案）。本机 `2.1.332` 仅做只读版本检测（`doctor --check-drift` 返回 `STALE`，未执行运行实验）；`2.1.311+`／`2.1.332` 新版 Hook 与实模运行均未验证。`doctor workspace`（`0.3.4+`）可只读核查 `.claude/settings.local.json` 暴露 | [接入指南](adapters/claude/README.md) · [MCP 配置](docs/guides/mcp.md#claude-code) · [0.3.0 报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
+| **Claude Code** | `2.1.270` · `2.1.273` · `2.1.311` · `2.1.332` · `2.1.353` · `2.1.354` | `2.1.311`（`0.3.0` 10 工具检查点）：已连通并发现 10 个 MCP 工具；真实模型维护试次维持延期 | 随包 Bash 档案仍为 `2.1.270`／`2.1.273`。`0.4.1` 在后三个版本各用 13 组回环配置测试核对 Hook 触发，并验证 Bash 失败阻断与 Write/Edit 模拟审批。未验证真人界面、组织策略或在线模型。`doctor workspace` 可检查 `.claude/settings.local.json` 暴露 | [接入指南](adapters/claude/README.md) · [MCP 配置](docs/guides/mcp.md#claude-code) · [0.3.0 报告](docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) |
 | **Cursor CLI** | `2026.11.22-e9042b2` · `2026.12.10-878bda3` | `2026.11.22-e9042b2`（`0.3.3`）：通过项目级 stdio MCP 实测选择性恢复与原位占用冲突处理。`2026.12.10-878bda3`（`main`）：隔离环境确认 `mcp enable`/`list`（`ready`）与 `mcp list-tools` 枚举全部 15 个工具（零模型调用；枚举不代表调用通过） | 尚无已验证的原生 Shell／编辑器 Hook 适配；仅作为协作式 MCP／Skill 入口 | [项目 MCP 配置](docs/guides/mcp.md#cursor) |
 | **其他宿主** | — | 支持 Skill / CLI / MCP 协作式运行 | 参照[适配指南](adapters/INTEGRATION.md)完成本地接入，并实测确实阻塞危险调用后再声明原生拦截能力 | [适配指南](adapters/INTEGRATION.md) |
 
@@ -208,7 +210,7 @@ python3 docs/lab/examples/blue-team-calibration.py --output-dir "$blue_run/contr
 | [威胁模型](docs/design/threat-model.md) | 同权限假设、攻击面与向内核隔离演进的路径 |
 | [兼容契约](docs/design/compatibility.md) | 适配器接口约定与版本兼容边界 |
 | [蓝队研究](docs/research/README.md) | 防守实验方法、去敏报告与零模型校准基线 |
-| [0.4.0 发布说明](docs/releases/release-notes-0.4.0.md) · [0.3.8 发布说明](docs/releases/release-notes-0.3.8.md) · [0.3.7 说明](docs/releases/release-notes-0.3.7.md) | 版本功能汇总、升级影响与验收范围 |
+| [0.4.1 发布说明](docs/releases/release-notes-0.4.1.md) · [0.4.0 发布说明](docs/releases/release-notes-0.4.0.md) · [0.3.8 发布说明](docs/releases/release-notes-0.3.8.md) · [0.3.7 说明](docs/releases/release-notes-0.3.7.md) | 版本功能汇总、升级影响与验收范围 |
 
 ## 参与贡献
 

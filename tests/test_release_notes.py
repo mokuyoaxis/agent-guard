@@ -1,5 +1,6 @@
 """Published notes keep source prose/code and use existing tagged link targets."""
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -106,7 +107,23 @@ class ReleaseNotesTests(unittest.TestCase):
             with self.subTest(source=source), self.assertRaisesRegex(ValueError, message):
                 self.render(source)
 
-    def test_current_notes_resolve_all_four_document_links_without_editing_source(self):
+    def test_manifest_version_renders_tagged_notes_from_default_path(self):
+        version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+        source = ROOT / f"docs/releases/release-notes-{version}.md"
+        output = self.root / "rendered.md"
+        result = subprocess.run(
+            [sys.executable, "-B", str(SCRIPTS / "release_notes.py"),
+             "--repository", "owner/project", "--version", version, "--output", str(output)],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = output.read_text(encoding="utf-8")
+        self.assertTrue(rendered.startswith(f"# {version} "))
+        self.assertIn(f"https://github.com/owner/project/blob/{version}/", rendered)
+        self.assertNotIn("](../", rendered)
+        self.assertNotEqual(rendered, source.read_text(encoding="utf-8"))
+
+    def test_historical_notes_resolve_all_four_document_links_without_editing_source(self):
         source = ROOT / "docs/releases/release-notes-0.3.0.md"
         before = source.read_bytes()
         rendered = notes_module.render_notes(source, ROOT, "mokuyoaxis/agent-guard", "0.3.0")

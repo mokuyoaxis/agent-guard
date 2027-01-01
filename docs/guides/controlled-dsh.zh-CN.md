@@ -6,6 +6,8 @@
 
 ## 安装启动器与宿主
 
+以下命令适用于 npm 已提供 0.4.1 时。原有 DSH 验证记录对应 0.4.0。
+
 使用 Ubuntu 24.04 x86_64、官方 Linux x64 版 Node 24.22.3、npm 和 Python 3.11 或 3.12。请让 PATH 指向可信的绝对路径。DSH 需要独立安装。只指定 0.3.0-alpha.1 仍可能解析到不同的 Cordis 和 SDK 文件，因此要使用包内锁文件。
 
 安装会在用户主目录下创建新目录，安装宿主时会从 npm 官方源下载依赖。请保留安装目录，记下最后输出的路径。
@@ -13,8 +15,9 @@
 ```bash
 (
   set -eu
+  npm view --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.1 version
   base=$(mktemp -d "$HOME/controlled-dsh.XXXXXXXX")
-  npm install --prefix "$base/guard" --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.0
+  npm install --prefix "$base/guard" --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @mokuyoaxis/agent-guard@0.4.1
   mkdir "$base/host"
   cp "$base/guard/node_modules/@mokuyoaxis/agent-guard/adapters/dsh/controlled/host-package-lock.json" "$base/host/package-lock.json"
   printf '%s\n' '{"dependencies":{"@deepseek-ai/dsh":"0.3.0-alpha.1"}}' > "$base/host/package.json"

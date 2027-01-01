@@ -66,6 +66,9 @@ class FixtureSources:
         self.calls.append(endpoint)
         return copy.deepcopy(self.endpoints[endpoint])
 
+    def find_release(self, version):
+        return self.github("releases/tags/" + version)
+
     def asset(self, asset_id):
         self.calls.append("asset")
         return self.assets[asset_id]
@@ -224,6 +227,80 @@ class ReleaseVerificationTests(unittest.TestCase):
                 with self.assertRaises(release.Observation) as raised:
                     sources.http("https://example.invalid", 20, "npm")
                 self.assertEqual(raised.exception.status, status)
+
+    def preflight(self, expected, sources):
+        missing = release.pending_actions(expected, sources, self.root, predecessor="0.4.0")
+        return missing[0] if missing else "done"
+
+    def test_retry_all_partial_states(self):
+        expected, sources = self.fixture("0.4.1")
+        key = "releases/tags/0.4.1"
+        info = sources.endpoints[key]
+        assets = info["assets"]
+        for published in (True, False):
+            if not published:
+                sources.metadata = {"name": expected["package"], "dist-tags": {"latest": "0.4.0"},
+                                    "versions": {"0.4.0": {}}}
+            for present, action in [(None, "create"), ([], "upload"), (assets[1:], "upload"),
+                                    (assets[:1], "checksum"), (assets, "done" if published else "publish")]:
+                with self.subTest(published=published, action=action):
+                    sources.endpoints[key] = None if present is None else dict(info, assets=present)
+                    self.assertEqual(self.preflight(expected, sources), action)
+
+    def test_partial_assets_checked_even_when_other_asset_missing(self):
+        for index in (0, 1):
+            expected, sources = self.fixture("0.4.1")
+            info = sources.endpoints["releases/tags/0.4.1"]
+            item = info["assets"][index]
+            info["assets"] = [item]
+            body = b"conflicting release"
+            sources.assets[item["id"]] = body
+            item.update(size=len(body), digest="sha256:" + hashlib.sha256(body).hexdigest())
+            with self.assertRaises(release.Observation) as raised:
+                self.preflight(expected, sources)
+            self.assertEqual(raised.exception.code, ["GITHUB_ARTIFACT_BYTES", "GITHUB_CHECKSUM_FILE"][index])
+
+    def test_retry_conflicts_stop_before_any_plan(self):
+        for change in ("draft", "notes", "duplicate", "invalid", "commit", "tag", "npm", "previous", "timeout"):
+            with self.subTest(change=change):
+                expected, sources = self.fixture("0.4.1")
+                info = sources.endpoints["releases/tags/0.4.1"]
+                if change == "draft":
+                    info["draft"] = True
+                elif change == "notes":
+                    info["body"] = "old"
+                elif change == "duplicate":
+                    info["assets"] *= 2
+                elif change == "invalid":
+                    info["assets"] = [{}]
+                else:
+                    sources.endpoints["releases/tags/0.4.1"] = None
+                    if change == "commit":
+                        sources.endpoints["git/tags/" + "f" * 40]["object"]["sha"] = "b" * 40
+                    elif change == "tag":
+                        sources.metadata["dist-tags"]["latest"] = "0.4.2"
+                    elif change == "npm":
+                        sources.tarball_bytes = b"wrong"
+                    elif change == "previous":
+                        sources.metadata = {"name": expected["package"], "versions": {"0.4.2": {}},
+                                            "dist-tags": {"latest": "0.4.2"}}
+                    else:
+                        sources.pending = [release.Observation("READ_ERROR", "TIMEOUT", "npm")]
+                with self.assertRaises(release.Observation):
+                    self.preflight(expected, sources)
+
+    def test_only_complete_release_listing_can_establish_absence(self):
+        sources = release.Sources("owner/project")
+        page = json.dumps([{"tag_name": str(i)} for i in range(100)]).encode()
+        last = b'[{"tag_name":"0.4.1"}]'
+        with patch.object(sources, "gh", side_effect=[page, last]):
+            self.assertEqual(sources.find_release("0.4.1"), {"tag_name": "0.4.1"})
+        with patch.object(sources, "gh", return_value=b"[]"):
+            self.assertIsNone(sources.find_release("0.4.1"))
+        for result in (release.Observation("NOT_READY", "HTTP_404", "github"),
+                       b'invalid', b'{}', b'[{}]', b'[{"tag_name":"0.4.1"},{"tag_name":"0.4.1"}]'):
+            with patch.object(sources, "gh", side_effect=[page, result]), self.assertRaises(release.Observation):
+                sources.find_release("0.4.1")
 
     def test_github_error_summary_does_not_copy_signed_urls(self):
         sources = release.Sources("owner/project")

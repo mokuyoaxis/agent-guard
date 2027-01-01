@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Write|Edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "onFailure": "block",
+            "command": "/absolute/path/to/python3 -ISB /absolute/path/to/agent-guard/adapters/claude/mcp_review.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

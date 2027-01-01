@@ -14,10 +14,10 @@ DSH integration ships as a `dsh-plugin` bundle inside the Agent Guard package. I
 
 ## Install
 
-Install `@mokuyoaxis/agent-guard@0.4.0` for all five admitted hosts (`0.2.2-rc.5` declares Node `>=24.9.0` and `0.3.0-alpha.1` declares `^24.22.3 || >=26.13.1`; Ubuntu CI exercises both on Node `24.22.3`). Python 3.9+ and Git are required. Native text-read protection stays off by default.
+Once npm lists `0.4.1`, install `@mokuyoaxis/agent-guard@0.4.1` for all five admitted hosts (`0.2.2-rc.5` declares Node `>=24.9.0` and `0.3.0-alpha.1` declares `^24.22.3 || >=26.13.1`; Ubuntu CI exercises both on Node `24.22.3`). Python 3.9+ and Git are required. Native text-read protection stays off by default.
 
 ```bash
-dsh plugin --profile 'your-profile' add @mokuyoaxis/agent-guard@0.4.0
+dsh plugin --profile 'your-profile' add @mokuyoaxis/agent-guard@0.4.1
 ```
 
 See [getting started](../../docs/guides/getting-started.md) for tarball or source-checkout installation and [DSH compatibility](../../docs/design/dsh-compatibility.md) for exact version matching (`@mokuyoaxis/agent-guard@0.2.6` and `0.2.5-rc3` / `0.2.4-hotfix.1` remain available for pinned legacy setups). For Lab preflight diagnostics on supported hosts, see the [Lab runner](harness/README.md).

@@ -140,22 +140,23 @@ def _strip_posix_lf_continuations(text: str) -> str:
     return _POSIX_LF_CONT_RE.sub(r"\1", text)
 
 
+# Only presence matters. At the next equivalent command head, restart there
+# instead of searching the rest of the same segment once per repeated head.
+_GIT_PREFILTER = r"\bgit\b(?:(?!\bgit\b)[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b"
+
 DESTRUCTIVE_PREFILTER_RE = re.compile(
     r"\b(rm|rmdir|unlink|shred)\b"
-    r"|\bfind\b(?:[^\n|;&]|\\\n)*-delete\b"
-    r"|\bgit\b(?:[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b"
-    r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA)
+    r"|\bfind\b(?:(?!\bfind\b)[^\n|;&]|\\\n)*-delete\b"
+    r"|" + _GIT_PREFILTER + r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA)
 
 # Windows-native prefilter vocabulary. The POSIX regex above never matches
 # `ri build -r -fo`/`rd /s /q build`, so a Windows-native harness would hand
-# the cheap regex a line it cannot see and skip the guard entirely. Adapters
-# only consult this when the *requested* dialect is non-POSIX, so the POSIX
-# fast path keeps its exact historical cost and behaviour.
+# the cheap regex a line it cannot see and skip the guard entirely. The
+# shared fast path checks both vocabularies before skipping Core.
 DESTRUCTIVE_PREFILTER_RE_WINDOWS = re.compile(
     r"\b(rm|ri|rd|rmdir|del|erase|remove-item)\b"
     r"|-\s?(recurse|force|whatif|literalpath)\b"
-    r"|\bgit\b(?:[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b"
-    r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA,
+    r"|" + _GIT_PREFILTER + r"|" + _INLINE_DELETE_API_PATTERN + _INLINE_PREFILTER_EXTRA,
     re.IGNORECASE)
 
 
@@ -463,8 +464,10 @@ def matches_destructive_prefilter(command: str) -> bool:
 # parse structure and therefore only needs a yes/no smell test.
 DESTRUCTIVE_SMELL_RE = re.compile(
     r"\b(rm|rmdir|unlink|shred|del|erase|remove-item)\b|"
-    r"find\s+\S(?:[^\n]|\\\n)*-delete|"
-    r"git\b(?:[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b|mkfs\b",
+    # This looser find rule consumes one operand character. Do not restart
+    # if that would consume the '-' of -delete or the backslash of a continued LF.
+    r"find\s+\S(?:(?!find\s+(?!-delete|\\\n)\S)[^\n]|\\\n)*-delete|"
+    r"git\b(?:(?!git\b)[^\n|;&]|\\\n)*\b(clean|reset|restore|checkout|push)\b|mkfs\b",
     re.IGNORECASE,
 )
 
@@ -1983,14 +1986,15 @@ def _script_interpreter_kind(token: str) -> Optional[str]:
 _PERL_BARE_DELETE_RE = re.compile(
     r"(?<![\w.])(?:unlink|rmdir)(?:\s*\(|\s*['\"]|\s+(?:[$@%]|q[qwx]?\W))"
 )
-_NODE_DESTRUCTURED_FS_RE = re.compile(
-    r"\{([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*['\"`](?:node:)?fs(?:/promises)?['\"`]\s*\)(?:\s*\.\s*promises)?",
-    re.DOTALL,
-)
-_NODE_ESM_FS_RE = re.compile(
-    r"\bimport\s+\{([^}]*)\}\s+from\s+['\"](?:node:)?fs(?:/promises)?['\"]",
-    re.DOTALL,
-)
+# All openings before the first '}' share the same suffix. Consume that
+# whole candidate even if the suffix fails, keeping the original first
+# opening (including nested text) for the alias parser.
+_NODE_DESTRUCTURING_RE = re.compile(r"\{([^}]*)")
+_NODE_NAMED_IMPORT_RE = re.compile(r"\bimport\s+\{([^}]*)")
+_NODE_FS_ASSIGNMENT_RE = re.compile(
+    r"\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*['\"`](?:node:)?fs(?:/promises)?['\"`]\s*\)(?:\s*\.\s*promises)?")
+_NODE_FS_FROM_RE = re.compile(
+    r"\}\s+from\s+['\"](?:node:)?fs(?:/promises)?['\"]")
 _NODE_FS_DELETE_NAMES = frozenset({
     "rm", "rmSync", "unlink", "unlinkSync", "rmdir", "rmdirSync",
 })
@@ -2057,7 +2061,9 @@ def _python_imported_delete(code: str, masked: str) -> bool:
 def _node_imported_fs_delete(code: str, masked: str) -> bool:
     """Catch CommonJS destructured and ESM imported fs deletion calls."""
     bindings: List[Tuple[str, str]] = []
-    for match in _NODE_DESTRUCTURED_FS_RE.finditer(code):
+    for match in _NODE_DESTRUCTURING_RE.finditer(code):
+        if not _NODE_FS_ASSIGNMENT_RE.match(code, match.end()):
+            continue
         for part in match.group(1).split(","):
             part = part.strip()
             if not part:
@@ -2070,7 +2076,9 @@ def _node_imported_fs_delete(code: str, masked: str) -> bool:
                 alias = src
             if re.fullmatch(r"[A-Za-z_$][\w$]*", src) and re.fullmatch(r"[A-Za-z_$][\w$]*", alias):
                 bindings.append((alias, src))
-    for match in _NODE_ESM_FS_RE.finditer(code):
+    for match in _NODE_NAMED_IMPORT_RE.finditer(code):
+        if not _NODE_FS_FROM_RE.match(code, match.end()):
+            continue
         for part in match.group(1).split(","):
             part = part.strip()
             if not part:

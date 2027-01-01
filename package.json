@@ -1,6 +1,6 @@
 {
   "name": "@mokuyoaxis/agent-guard",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Harness-neutral reliability infrastructure for AI coding agents: recoverable destructive actions, disclosure checks, controlled synthetic behaviour experiments, and a shared Core with optional native adapters.",
   "type": "module",
   "engines": {
@@ -22,6 +22,8 @@
   "bin": {
     "agent-guard-install-skill": "./install_skill.py",
     "agent-guard-doctor": "./doctor.py",
+    "agent-guard-claude": "./adapters/claude/integrity.py",
+    "agent-guard-evidence": "./adapters/claude/delivery.py",
     "agent-guard-dsh": "./adapters/dsh/controlled/cli.py",
     "agent-guard-live-sentinel": "./live_sentinel.py",
     "agent-guard-lab": "./guard_lab.py",

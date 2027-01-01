@@ -18,6 +18,42 @@ CLAUDE_HOOK = ROOT / "adapters/claude/pre_tool_use.py"
 KIMI_HOOK = ROOT / "adapters/kimi-code/pre_tool_use.py"
 
 
+class NodeBindingTests(unittest.TestCase):
+    def assert_binding(self, code, expected):
+        masked = classifier._mask_code_strings(code)
+        self.assertEqual(classifier._node_imported_fs_delete(code, masked), expected)
+
+    def test_named_imports_and_destructured_aliases(self):
+        for code in (
+            "const {readFile, rm: drop = fallback} = require('fs'); drop(x)",
+            "const {unlink: $del} = await import(`node:fs/promises`); ($del)(x)",
+            "const {rmdir: drop} = require('fs').promises; drop(x)",
+            "import {readFile,\nunlink as drop} from 'node:fs'; drop(x)",
+            "const {readFile} = require('fs'); const {rm: drop} = require('fs'); drop(x)",
+            "import {rm} from 'other'; import {rm as drop} from 'fs/promises'; drop(x)",
+        ):
+            with self.subTest(code=code):
+                self.assert_binding(code, True)
+
+    def test_unrelated_and_incomplete_bindings(self):
+        for code in (
+            "const {rm: drop} = require('path'); drop(x)",
+            "import {rm as drop} from 'fs-extra'; drop(x)",
+            "const {rm: drop} = require('fs'); obj.drop(x)",
+            "import {rm as drop} from 'fs'; console.log('drop(x)')",
+            "{" * 4096, "import {" * 512, "{" * 4096 + "} = require('other')",
+        ):
+            with self.subTest(code=code[:60]):
+                self.assert_binding(code, False)
+
+    def test_first_opening_and_next_candidate_are_preserved(self):
+        # Binding extraction historically uses the first opening, even
+        # inside a malformed fragment. Don't restart at the innermost one.
+        self.assert_binding("{{rm: drop} = require('fs'); drop(x)", False)
+        self.assert_binding("{{bad, rm: drop} = require('fs'); drop(x)", True)
+        self.assert_binding("{" * 4096 + "}; const {rm: drop}=require('fs'); drop(x)", True)
+
+
 class InlineScriptClassifierTests(unittest.TestCase):
     POSITIVE_COMMANDS = [
         ("python3 shutil.rmtree", 'python3 -c "import shutil; shutil.rmtree(\'src\')"'),

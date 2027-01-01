@@ -22,7 +22,7 @@ bridge_dir=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || {
     exit 2
 }
 
-"$python_bin" "$bridge_dir/pre_tool_use.py"
+"$python_bin" -I -S -B "$bridge_dir/checked_hook.py"
 status=$?
 case "$status" in
     0|2) exit "$status" ;;

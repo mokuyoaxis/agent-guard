@@ -29,7 +29,7 @@ Core and host adapters provide shared infrastructure, while [recovery-audit](../
 | [Lab](#lab) / 防守验测 | 校准流程、任务模板与示例 |
 | [Research](#research) / 防守研究 | 来源、发送授权、父子代理与任务效用研究 |
 | [Reports](#reports) / 测试报告 | 按宿主与版本记录的实测证据与已知缺口 |
-| [Releases](#releases) / 发布记录 | `0.4.0` 与各历史发行说明（当前主线维护见[变更摘要](releases/unreleased.md)） |
+| [Releases](#releases) / 发布记录 | `0.4.1` 说明、[待发布变更](releases/unreleased.md)与历史版本 |
 | [History](#history) / 历史设计与经验 | 早期设计方案、实现教训与事故记录 |
 
 ## Guides
@@ -55,7 +55,7 @@ Core and host adapters provide shared infrastructure, while [recovery-audit](../
 | [Trash locations](guides/trash-index.md) | 只读隔离区位置与共享 JSON 查询契约 |
 | [Audit metadata](guides/audit-metadata.md) | 共享审计字段投影、不透明会话关联与保留边界 |
 | [Publishing from ephemeral environments](guides/publishing-from-ephemeral-environments.md) | 临时环境中的 GitHub 发布操作参考 |
-| [Release workflow](guides/release-process.md) | 维护者发布流程：发行说明渲染与发布后只读核验 |
+| [Release workflow](guides/release-process.md) | 0.4.1 候选构建、独立审批、重试核对与发布后验证 |
 
 Host-specific setup lives under [adapters/](../adapters/INTEGRATION.md), targeting Codex, DSH, Claude Code, and Kimi Code (see the [0.3.0 acceptance report](reports/test-report-maintenance-0.3.0.md) and [capability matrix](guides/harness-capabilities.md) for verified coverage and open gaps such as Claude's deferred model run). Other hosts can adapt Agent Guard locally against the integration contract.
 
@@ -147,6 +147,7 @@ coverage rather than treating every historical result as current acceptance.
 
 | Document / 文档 | Scope / 范围 |
 |---|---|
+| [0.4.1](releases/release-notes-0.4.1.md) | Claude Code hook diagnostics, startup checks, SSH receipts and MCP review / 多层配置诊断、启动检查、证据回读与 MCP 审查 |
 | [0.4.0-hotfix.1](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1) | 基于 `0.4.0` 的独立 `hotfix` 通道热修（不覆盖 `latest`）：Kimi Stop 游标尾段摘要与记录边界校验、Exfil `os.PathLike` 工作区归一、首次接入前置提示与 MCP／Kimi `-p` 边界说明 |
 | [0.4.0](releases/release-notes-0.4.0.md) | 受控 DSH 前台 Bash 输出保护、历史与请求复核、原始日志残留 |
 | [0.3.8](releases/release-notes-0.3.8.md) | 扩展 DSH 默认删除至五精确版本（新增 `0.2.2-rc.5`／`0.3.0-alpha.1`）并在 Ubuntu 验证 opt-in `exfilBashGuard`；新增 Linux Guard-lab `selective-restore` 独立演练；收紧 DSH Lab 配对锁定与离线 parser 4（`MISSING_BASH_JOB_EVIDENCE`）；区分连字符标识符与独立密钥库名称，并完善恢复冲突交接与 Kimi Code MCP 说明 |

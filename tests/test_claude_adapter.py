@@ -74,8 +74,10 @@ class ClaudeAdapter(unittest.TestCase):
             self.assertIn("must be absolute", proc.stderr)
 
     def test_example_uses_posix_bridge(self):
-        command = json.loads(CONFIG.read_text(encoding="utf-8"))["hooks"][
-            "PreToolUse"][0]["hooks"][0]["command"]
+        handler = json.loads(CONFIG.read_text(encoding="utf-8"))["hooks"][
+            "PreToolUse"][0]["hooks"][0]
+        self.assertEqual(handler["onFailure"], "block")
+        command = handler["command"]
         self.assertIn("/bin/sh ", command)
         self.assertIn("/adapters/claude/hook_bridge.sh ", command)
 

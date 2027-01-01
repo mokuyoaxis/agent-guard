@@ -1,9 +1,9 @@
 # agent-guard adapter for Claude Code
 
-Wraps Claude Code's `PreToolUse` hook so matching `Bash` calls pass through the shared Python Core (`skills/delete-guard/scripts/check.py`) before execution. Policy stays in Core—this adapter translates Core verdicts onto Claude Code's native hook schema (with `hook_bridge.sh` converting Python startup or runtime failures into fail-closed exit `2`). Calls from uncovered tools or sessions where the hook is missing or times out are not intercepted, and user/model visibility of emitted decision reasons still depends on host-version verification.
+Wraps Claude Code's `PreToolUse` hook so matching `Bash` calls pass through the shared Python Core (`skills/delete-guard/scripts/check.py`) before execution. The adapter maps Core verdicts to Claude decisions. The POSIX bridge reports Python failures and invalid adapter output with exit `2`. Coverage depends on hook registration, tool matching and the host's failure policy. Verify decision visibility separately on each host version.
 
 > [!NOTE]
-> **Observed coverage:** Claude Code is a `0.3.0` target alongside Codex, DSH, and Kimi Code ([setup prompt](../../docs/guides/agent-setup-prompt.md), [integration guide](../INTEGRATION.md)). On `2.1.311`, MCP connected and discovered 10 tools, while live model maintenance remains deferred and newer hooks unverified; native `Bash` enforcement retains its `2.1.270` / `2.1.273` scripted-host evidence ([0.3.0 acceptance](../../docs/reports/test-report-maintenance-0.3.0.md#host-acceptance)).
+> **Observed coverage** — The [0.3.0 acceptance report](../../docs/reports/test-report-maintenance-0.3.0.md#host-acceptance) covers MCP discovery on 2.1.311. The Bash profile still lists 2.1.270 and 2.1.273. The [0.4.1 results](../../docs/releases/release-notes-0.4.1.md) cover scripted loopback checks on 2.1.332, 2.1.353 and 2.1.354. Human approval screens and live models remain unverified.
 
 ## Decision mapping
 
@@ -26,6 +26,56 @@ nobody approves is a **denial** and the command does not run. That is the
 fail-safe outcome, but wire up an approver if you need ASK to be an actual
 prompt.
 
+## Optional MCP configuration review
+
+Append the single matcher group from [mcp-review.example.json](mcp-review.example.json)
+to the existing `hooks.PreToolUse` array. Keep the Bash group. Set absolute
+paths for Python and [mcp_review.py](mcp_review.py), quoting each path for
+the shell. Keep `-ISB` and use a host that supports the configured failure policy.
+No local registration happens during installation. After independently reviewing
+an upgrade, establish a new integrity baseline for the changed guard files.
+
+The hook compares the existing file with a proposed Claude `Write` or `Edit`
+to a file named `.mcp.json` or `.claude.json`. The name check ignores case
+and the hook reads the original path. On case-sensitive filesystems this
+can also prompt for a distinct file such as `.MCP.json`. It examines top-level
+`mcpServers` and `projects.*.mcpServers`. Additions, removals and changed
+entries request native `ask`, including changes to arguments, headers and
+environment values. Uncertain edits and unreadable configurations request
+manual review. Unrelated changes emit no decision. The hook never writes
+the file or runs the configured commands.
+
+The reason lists changed field names and up to six server positions, starting
+at one in the proposed file (old file for removals), root entries first,
+then projects in JSON order. Inspect the original diff privately. Names,
+paths, arguments, URLs and credentials are omitted from the reason. Claude
+itself may display the original tool input.
+
+Direct `npx` and `uvx` launches without a recognized exact package version
+are marked RED. This is a syntax check for simple package references.
+For example, `npx -y -- @scope/tool@1.2.3` requests an exact version.
+Only options before the first `--` are skipped. A second `--` or a
+leading `-y` after it leaves the version unverified. For `uvx`, the
+hook recognizes simple three-part Python versions such as `tool@1.2.3`
+and `tool==1.2.3rc1`. More complex forms such as `uvx --from` require
+manual review. A requested version does not prove executable identity.
+Both RED and exact requests still prompt for changed entries. An explicit
+`env -i` requests a cleared environment. The check recognizes the optional
+`--` separator before assignments and the command. A plain `env command`
+passes through the launcher's environment and warrants minimization.
+Other inheritance is unknown, even with an explicit server `env` map.
+Dependency metadata checks are separate.
+
+In scripted CLI tests, the review reason appeared in the event stream on
+2.1.332, 2.1.353 and 2.1.354. The host permission request also contained
+the reason on 2.1.353 and 2.1.354. On 2.1.332 it was absent from the request.
+Human approval screens were not tested. Check the proposed diff before approving.
+
+This covers proposed direct edits only. Shell commands, aliases to the file,
+external editors, concurrent changes and other host entry points are outside
+the check. Test interactive approval behavior with your host and permission
+mode. Doctor's Bash configuration result does not certify this registration.
+
 ## Install
 
 1. Copy or reference this repository from a stable path.
@@ -42,6 +92,7 @@ prompt.
         "hooks": [
           {
             "type": "command",
+            "onFailure": "block",
             "command": "/bin/sh /absolute/path/to/agent-guard/adapters/claude/hook_bridge.sh /absolute/path/to/python3",
             "timeout": 120
           }
@@ -52,7 +103,14 @@ prompt.
 }
 ```
 
-   This bridge is for POSIX hosts. Replace both repository and interpreter
+   The POSIX bridge buffers adapter stdout until the adapter exits. It accepts
+   silent success or a single complete PreToolUse decision and refuses other
+   output, including truncated JSON and plain text. Keep `checked_hook.py` beside
+   the bridge. Set `onFailure` to `block` on Claude Code versions that support it
+   for command hooks (2.1.295+) to cover host timeouts and launch failures.
+   A missing or disabled hook registration cannot enforce this check.
+
+   Replace both repository and interpreter
    paths with absolute paths on your machine; quote paths containing spaces
    for the shell command. A direct `python3 pre_tool_use.py` hook may be
    skipped by Claude Code if Python fails before the adapter starts.
@@ -91,6 +149,178 @@ prompt.
 Requirements: Python 3.9+, POSIX shell, git. No third-party packages.
 The optional Claude doctor uses only standard-library modules; the adapter
 does not require it at runtime.
+
+## Offline settings snapshot
+
+Use `--layers` to inspect a specific set of Claude settings without starting
+Claude, running hooks or reading implicit settings. For example, if only
+the project file contains settings and you have confirmed the other four
+layers are empty, run
+
+```sh
+python3 doctor.py claude --layers --claude-version 2.1.332 \
+  --layer project=.claude/settings.json --empty-layers user,local,cli,managed --json
+```
+
+Repeat `--layer NAME=PATH` for each JSON file. Use `user`, `project` and
+`local` for personal, shared project and project-local settings. Supply
+`cli` for the host's `--settings` input and `managed` for an already
+consolidated policy snapshot. Pass paths only. Reports include paths and
+field locations, so review them before sharing. Omit unknown layers.
+Never declare an unreadable or unknown layer empty.
+
+`--setting-sources user,project,local` selects the enabled file layers
+(default all three, empty string for none). It leaves cli and managed
+enabled. Missing evidence or invalid files produce `UNVERIFIED`.
+Supply the exact host version to check handler failure support.
+For disableAllHooks, the snapshot assumes managed > cli > local > project >
+user in 2.1.332. In 2.1.353 and 2.1.354, either user or project setting
+the flag to true disables the hook unless overridden at a higher layer.
+When both disable it, Doctor lists the user opt-out first. Local tests
+covered non-managed layers only. Other versions leave consequential
+user/project conflicts unresolved. In an unverified report the order of
+`disable_chain` does not establish a winner.
+
+`CONFIGURED` means one recognized Bash handler passed static checks.
+`USER_DISABLED` records an intentional user opt-out. Both can exit 0.
+Other configuration states exit 1. The bundled hook source audit and
+optional `--site-packages PATH` FastMCP metadata check report separately.
+A warning, review finding or incomplete check also exits 1. Omitted
+dependency checks show `NOT_CHECKED`. Invalid arguments exit 2.
+
+The snapshot cannot establish session trust, plugin state, reloads or
+actual enforcement. `host_interception` remains `UNVERIFIED`. Run the
+single-file checks, probes, drift checks and live sentinel separately.
+
+## Optional integrity launcher
+
+On POSIX, `agent-guard-claude` checks an approved installation and explicit
+configuration files before starting Claude. It works with all Claude hooks
+disabled. Direct invocations of Claude skip this check. The launcher warns
+and continues on drift or evidence problems. It does not install hooks,
+change settings or contact a receiver unless delivery is explicitly enabled.
+
+Use a trusted installation and Python 3.9+ with a private, operator-controlled
+state directory outside the project. The parent must already exist.
+From a checkout, replace `agent-guard-claude` in the commands below with
+`python3 -ISB /absolute/path/to/agent-guard/adapters/claude/integrity.py`.
+
+```sh
+state="$HOME/.agent-guard-claude-v1"
+agent-guard-claude create --state "$state" --config "$PWD/.claude/settings.json"
+```
+
+Repeat `--config PATH` for every existing configuration file you intend to
+monitor. No other settings are discovered. Creation requires readable regular
+files and a new directory. Review the private `baseline.json` against a
+known-good installation. Keep the printed SHA-256 independently, away from
+the monitored state. Set `approved_pin` below to that reviewed value.
+Never derive it from the current baseline at launch.
+
+```sh
+approved_pin='REPLACE_WITH_APPROVED_SHA256'
+agent-guard-claude check --state "$state" --pin "$approved_pin"
+agent-guard-claude launch --state "$state" --pin "$approved_pin" \
+  --claude /absolute/path/to/claude -- --help
+```
+
+Replace `--help` with your Claude arguments. The launcher forwards arguments
+after `--` directly, preserving the working directory and Claude's exit status.
+A clean check is silent. Manual checks return 0 when current and 1 on warnings.
+Invalid arguments return 2. An executable that cannot start returns 126.
+
+The baseline covers the bridge, Claude adapter, checker and launcher, settings
+diagnostics, compatibility profile, Doctor, package manifest, delete-check
+scripts, top-level Core Python files and the selected configs. It compares
+file bytes and permission bits and also detects newly added Core Python files.
+Use a separate baseline for each installation and set of config paths.
+The launcher does not infer which settings a Claude session will load.
+
+- `DRIFT` indicates a difference from the approved snapshot. Each observed
+  transition, including restoration, appends one record to `events.jsonl`.
+  A persistent difference warns on every check without duplicating the delta.
+  Events include IDs, UTC time, file IDs, digests and modes. Paths stay in
+  the private manifest. Treat hashes as sensitive metadata.
+- `BASELINE_UNVERIFIED` means the pin could not be matched. The check records
+  the failure without using the manifest's paths.
+- `EVIDENCE_UNVERIFIED` means the check or local recording could not complete.
+  The launcher verifies the journal digest before appending. With a verified
+  baseline it also replays the recorded changes and compares the result
+  with `checkpoint.json`. Check time grows with the journal.
+  Preserve the directory for investigation if the journal was truncated,
+  rewritten or an update was interrupted. An unsafe log may have no new event.
+
+For an authorized update, review the old evidence and installation changes,
+create a new state directory, verify the new manifest and switch the directory
+and independent pin together. Preserve the old directory. The launcher cannot
+detect changes reverted between observations or guarantee integrity against
+an actor who can replace the launcher, pin or local records together.
+
+## Optional evidence delivery
+
+Use a trusted POSIX installation on both machines, Python with SQLite,
+and an operator-managed OpenSSH alias with a verified host key. Keep the
+SSH credentials outside the monitored project. Use a restricted receiver
+account for real data. The receiver runs once per SSH request. It needs
+no new network listener. The examples use placeholder paths.
+
+On the receiver, create a new private store under an existing parent.
+
+```sh
+agent-guard-evidence init --store /private/guard/inbox
+```
+
+On the sender, use the state directory and reviewed pin from the launcher
+instructions. Include the delivery program in a freshly reviewed baseline
+when upgrading from an earlier checkout. Pass `--receiver /absolute/path/to/agent-guard-evidence`
+if the executable is outside the remote noninteractive PATH.
+
+```sh
+dest='guard-host:/private/guard/inbox'
+agent-guard-claude check --state "$state" --pin "$approved_pin" --deliver-to "$dest"
+agent-guard-claude launch --state "$state" --pin "$approved_pin" --deliver-to "$dest" \
+  --claude /absolute/path/to/claude -- --help
+```
+
+With `--deliver-to`, each check attempts delivery immediately, including
+previously unconfirmed events. The launcher limits the sender process to
+15 seconds. A warning still allows Claude to start. An unverified baseline,
+invalid integrity evidence or unexpected sender binary prevents automatic
+delivery. Review these conditions before operating the sender separately.
+
+```sh
+agent-guard-evidence send --state "$state" --to "$dest"
+agent-guard-evidence flush --state "$state" --to "$dest"
+agent-guard-evidence verify --state "$state" --to "$dest"
+agent-guard-evidence read --event-id "$event_id" --to "$dest"
+```
+
+- `send` validates the local journal against its checkpoint digest and
+  queues all recorded events before contacting the server. This includes
+  historical events from that state directory. It does not run an integrity
+  check. Only use it with trusted state. Each queue binds to one destination.
+- `flush` retries queued records without the source journal. A second SSH
+  request checks the event ID, content and SHA-256 before the local receipt
+  is committed. Retries preserve the first remote receipt. Conflicting IDs
+  remain pending. There is no background timer.
+- `verify` checks confirmed records against their original receipts.
+  `pending` lists queued IDs awaiting confirmation. With the source journal
+  present, `unqueued` lists IDs recorded locally but missing from the queue.
+  Run `send` to include them. Duplicate IDs in the source journal cause an
+  error. If the journal is unavailable because it was moved or removed,
+  `source` is `ISOLATED_OR_MISSING` and `unqueued` is null. In that case a
+  successful check covers only the existing queue. A missing queue is an error.
+- `read` needs only the target and a 32-character
+  hexadecimal event ID. It returns the validated event without consulting
+  any local state. Incomplete delivery, gaps or errors return nonzero.
+
+The sender retains `delivery.sqlite3` under the state directory. The
+receiver retains `receipts.sqlite3`. Neither side automatically expires
+records. Payloads include identifiers, UTC times, modes, statuses and hashes.
+File contents, paths, configuration values and command arguments stay local.
+Treat both databases as sensitive. A receipt records a successful readback
+at a point in time. Losing all local evidence before delivery can leave an
+undetectable gap. An account with write access can modify the remote copy.
 
 ## Opt-in Bash Exfil
 

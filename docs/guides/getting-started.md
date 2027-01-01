@@ -12,12 +12,15 @@ Agent Guard 提供三条彼此独立的能力路径：**Delete-guard**（可恢�
 - **Optional local MCP server:** Python `3.10+` and a separately installed [pinned MCP SDK](mcp.md) (`npm` does not install Python dependencies). MCP exposes explicit tools and does not intercept shell or editor calls that bypass them.
 - **Host-specific extras:** DSH `0.2.2-rc.5` and `0.3.0-alpha.1` default deletion are tested on Node `24.22.3` (see [DSH compatibility](../design/dsh-compatibility.md)); optional DSH native read prototype requires Node 22; TOML `safe_view` and Kimi TOML configuration helpers require Python `3.11+`; `agent-guard-exfil-export` and `agent-guard-safe-read` / MCP `safe_read` require POSIX file-descriptor operations (`UNSUPPORTED_PLATFORM` on Windows); `agent-guard-config-edit` preview and apply require Linux with descriptor operations and `os.listxattr`/`os.getxattr` (`UNSUPPORTED_PLATFORM` on macOS and Windows). Windows Core unit coverage does not establish native Windows hook-bridge support.
 
-### Install `0.4.0`
+### Install 0.4.1 / 安装 0.4.1
 
-Check that [npm lists version `0.4.0`](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.4.0). Install into a fixed, user-owned directory so host hook and Skill paths remain stable across sessions:
+Read the [0.4.1 upgrade notes](../releases/release-notes-0.4.1.md). The source version can precede npm publication. Use a reviewed checkout or verified local tarball until the exact version is listed. Choose a fixed, user-owned prefix to keep hook paths stable.
+
+源码版本可能早于 npm 发布。请先阅读[升级说明](../releases/release-notes-0.4.1.md)。npm 尚未提供精确版本时，可从已审查的源码目录运行，或使用下方离线安装步骤。请将安装目录固定在自己有写权限的位置，避免 Hook 路径随会话改变。
 
 ```sh
-npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.0
+npm view @mokuyoaxis/agent-guard@0.4.1 version &&
+  npm install --prefix /absolute/path/to/agent-guard-install @mokuyoaxis/agent-guard@0.4.1
 ```
 
 Your package root is `/absolute/path/to/agent-guard-install/node_modules/@mokuyoaxis/agent-guard`. Keep the `@mokuyoaxis/` scope. You can also run directly from a source clone (keep in mind that `main` may include post-release changes described in [unreleased notes](../releases/unreleased.md)):
@@ -27,7 +30,27 @@ git clone https://github.com/mokuyoaxis/agent-guard.git
 cd agent-guard
 ```
 
-For the tarball, see [GitHub Releases (`0.4.0`)](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0).
+For a published tarball, compare its SHA-256 with the checksum from the approved [GitHub Release](https://github.com/mokuyoaxis/agent-guard/releases). For a private build, confirm the digest with its reviewer before installing.
+
+使用发布包前请核对 GitHub Release 中的 SHA-256。使用内部候选包时，先向独立审核人核实摘要。
+
+### Upgrading Claude Code / 升级 Claude Code 接入
+
+Keep the whole [Claude adapter](../../adapters/claude/README.md) together. Check the Bash bridge path and review the host failure policy. Add the optional Write/Edit matcher to the existing hook list only if you want MCP configuration review. If you use startup checks, review the changed files before creating a fresh baseline in a new directory. Keep the old state for recovery.
+
+升级时请保留完整的 Claude 适配器目录，核对 Bash 桥接路径与失败策略。需要 MCP 配置审查时，将 Write/Edit 规则追加到现有列表，保留 Bash 规则。已启用启动检查的用户应先审查差异，再用新目录建立基线，保留旧记录。升级不会自动开启 SSH 外送。
+
+The optional hook matches `.mcp.json` and `.claude.json` regardless of case.
+It stops skipping `npx` options at the first `--`. A RED version warning and
+an exact version request both require review when an MCP entry changes.
+Scripted Claude Code 2.1.353 and 2.1.354 permission requests included the
+reason. On 2.1.332 it appeared only in the event stream. Human approval
+screens remain unverified. Inspect the original diff before approving.
+
+可选 Hook 对 `.mcp.json` 和 `.claude.json` 的文件名忽略大小写，读取时保留原路径。
+解析 `npx` 时只跳过首个 `--` 之前的已知选项。MCP 条目变更时，无论显示红色警告还是精确版本提示，都需要复核。
+在模拟审批测试中，Claude Code 2.1.353 和 2.1.354 的审批请求包含审查理由，2.1.332 仅在事件流中提供理由。
+尚未验证真人界面，批准前请核对原始差异。
 
 <details>
 <summary>Offline tarballs, alternate channels & upgrade impacts</summary>
@@ -36,10 +59,12 @@ For the tarball, see [GitHub Releases (`0.4.0`)](https://github.com/mokuyoaxis/a
   ```sh
   npm install --offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund \
     --prefix /absolute/path/to/agent-guard-review \
-    /absolute/path/to/mokuyoaxis-agent-guard-0.4.0.tgz
+    /absolute/path/to/mokuyoaxis-agent-guard-0.4.1.tgz
   ```
   The package root is `/absolute/path/to/agent-guard-review/node_modules/@mokuyoaxis/agent-guard`.
-- **Opt-in channels:** Maintenance hotfix `@mokuyoaxis/agent-guard@0.4.0-hotfix.1` ([GitHub](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1) · [npm `@hotfix`](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.4.0-hotfix.1)), prerelease `@mokuyoaxis/agent-guard@0.2.5-rc3` ([GitHub](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.2.5-rc3) · [npm `@rc`](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.2.5-rc3)), and pinned legacy backport `@mokuyoaxis/agent-guard@0.2.4-hotfix.1` remain explicitly selectable without altering `latest` (`0.4.0`).
+  From that directory, run `node -p "require('./package.json').version"` and check for `0.4.1`.
+  安装完成后，进入上述包根目录，执行这条命令核实版本为 `0.4.1`。
+- **Opt-in channels:** Maintenance hotfix `@mokuyoaxis/agent-guard@0.4.0-hotfix.1` ([GitHub](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.4.0-hotfix.1) · [npm `@hotfix`](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.4.0-hotfix.1)), prerelease `@mokuyoaxis/agent-guard@0.2.5-rc3` ([GitHub](https://github.com/mokuyoaxis/agent-guard/releases/tag/0.2.5-rc3) · [npm `@rc`](https://www.npmjs.com/package/@mokuyoaxis/agent-guard/v/0.2.5-rc3)), and pinned legacy backport `@mokuyoaxis/agent-guard@0.2.4-hotfix.1` remain explicitly selectable independently of `latest`.
 - **Upgrading from `0.3.8` or earlier:**
   - `0.4.0` adds [an optional DSH launcher](controlled-dsh.md). Existing installations need no policy or recovery migration.
   - `0.3.8` expands the default DSH deletion adapter to five exact versions by adding `0.2.2-rc.5` and `0.3.0-alpha.1` (Ubuntu 24.04 / Node `24.22.3` native CI covering default deletion, opt-in `exfilBashGuard`, and persisted root-session replay; optional `readResultGuard` and formal Lab live capture stay on `0.1.5-rc.1` / `0.2.0-rc.2`), adds the standalone Linux Guard-lab `selective-restore` example, hardens DSH Lab pair schema v2 pinning and offline parser 4 (`MISSING_BASH_JOB_EVIDENCE`), refines Exfil-guard's hyphenated-identifier boundary (`persist-credentials`), and clarifies recovery conflict handoff and Kimi Code MCP setup. The release retains the existing CLI/MCP interfaces, dependencies, and storage/policy formats. Local doctor runtime fingerprints include `package.json`, so review a `DRIFTED` result before recording a new baseline.
